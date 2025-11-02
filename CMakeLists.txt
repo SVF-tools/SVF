@@ -65,6 +65,20 @@ include(CMakePackageConfigHelpers)
 # Allow checking for IPO support by the used compiler
 include(CheckIPOSupported)
 
+include(FetchContent)
+
+Set(FETCHCONTENT_QUIET FALSE)
+
+FetchContent_Declare(
+    LAGraph
+    GIT_REPOSITORY https://github.com/Aleksey2509/LAGraph.git
+    GIT_TAG stable
+    GIT_PROGRESS TRUE
+)
+
+# Download and make it available
+FetchContent_MakeAvailable(LAGraph)
+
 # Since SVF builds into non-standard directories; symlink/copy compile commands into top-level directory
 if(WIN32
    OR MINGW
