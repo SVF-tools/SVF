@@ -655,32 +655,6 @@ struct AdvMTXSolver : public CFLSolver
         return singleRhsTermLAGraph;
     }
 
-    void handleSingleNonTermToSingleNonTerm()
-    {
-        auto newRules = origRules;
-        bool changed = true;
-        while (changed)
-        {
-            changed = false;
-            for (auto&& [nonTerm, prods] : origRules)
-            {
-                for (auto&& prod : prods)
-                {
-                    if (prod.size() == 2 || origTerms.count(prod.front()) > 0)
-                        continue;
-                    auto& singleNonTerm = prod.front();
-                    std::copy(origRules[singleNonTerm].begin(),
-                              origRules[singleNonTerm].end(),
-                              std::inserter(newRules[nonTerm],
-                                            newRules[nonTerm].begin()));
-                    newRules[nonTerm].erase(prod);
-                    changed = true;
-                }
-            }
-            origRules = newRules;
-        }
-    }
-
     int handleTermInDoubleProd(std::vector<LAGraph_rule_EWCNF>& rules, int kind,
                                int LAGraphId)
     {
@@ -719,18 +693,17 @@ struct AdvMTXSolver : public CFLSolver
     std::vector<LAGraph_rule_EWCNF> initRules()
     {
         std::vector<LAGraph_rule_EWCNF> rules;
-        handleSingleNonTermToSingleNonTerm();
-
         rules.reserve(origRules.size());
+        int identityNonTerm = -1;
 
-        for (auto&& [nonTerm, prods] : origRules)
+        for (const auto& [nonTerm, prods] : origRules)
         {
             auto nonTermIndexCount = maxAttrValOrZero(nonTerm.kind) + 1;
             uint8_t nonTermIndexed =
                 nonTermIndexCount > 1 ? LAGraph_EWNCF_INDEX_NONTERM : 0;
             auto nonTermLAGraph = symbolKindToBase.at(nonTerm.kind);
 
-            for (auto&& prod : prods)
+            for (const auto& prod : prods)
             {
                 auto indexedCount = nonTermIndexCount;
                 uint8_t indexedSymbols = nonTermIndexed;
@@ -746,16 +719,34 @@ struct AdvMTXSolver : public CFLSolver
                     prodA = handleTermInDoubleProd(rules, prod[0], prodA);
                     prodB = handleTermInDoubleProd(rules, prod[1], prodB);
                 }
+                else if (origNonTerms.count(prod[0].kind) != 0)
+                {
+                    // A -> B becomes A -> B E, E -> epsilon. Substituting B's
+                    // productions would correlate independent index families.
+                    // Binary rules also propagate unit cycles to a fixed point.
+                    if (identityNonTerm == -1)
+                    {
+                        identityNonTerm = symbolsCount++;
+                        LAGraphAddedNonTerms.insert(identityNonTerm);
+                        LAGraph_rule_EWCNF epsilonRule{};
+                        epsilonRule.nonterm = identityNonTerm;
+                        epsilonRule.prod_A = -1;
+                        epsilonRule.prod_B = -1;
+                        epsilonRule.indexed_count = 1;
+                        rules.push_back(epsilonRule);
+                    }
+                    prodB = identityNonTerm;
+                }
 
-                rules.push_back(LAGraph_rule_EWCNF{
-                    .nonterm = nonTermLAGraph,
-                    .prod_A = prodA,
-                    .prod_B = prodB,
-                    .indexed_count = static_cast<uint32_t>(indexedCount),
-                    .indexed = indexedSymbols});
+                LAGraph_rule_EWCNF rule{};
+                rule.nonterm = nonTermLAGraph;
+                rule.prod_A = prodA;
+                rule.prod_B = prodB;
+                rule.indexed_count = indexedCount;
+                rule.indexed = indexedSymbols;
+                rules.push_back(rule);
             }
         }
-
         return rules;
     }
 
@@ -786,6 +777,8 @@ struct AdvMTXSolver : public CFLSolver
         for (int LAGraphSymbolId = 0, endI = outputs.size();
              LAGraphSymbolId != endI; ++LAGraphSymbolId)
         {
+            if (LAGraphAddedNonTerms.count(LAGraphSymbolId) != 0)
+                continue;
             auto SVFSymbol = LAGraphToSVFSymbol.at(LAGraphSymbolId);
             if (origTerms.count(SVFSymbol.kind))
                 continue;
