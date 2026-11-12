@@ -373,7 +373,10 @@ void MTXSolver::convertGraphToLAGraph()
     setupGraphNodesMaps();
     nodeNum = graph->getTotalNodeNum();
     assert(SVFToLAGraphNodes.size() == nodeNum);
+    // Owners point into the handle vector, so free before resizing it.
+    adjMatrices.clear();
     adjMatricesHolder.resize(termsCount);
+    adjMatrices.reserve(termsCount);
     for (int i = 0; i != termsCount; ++i)
     {
         adjMatrices.push_back(
