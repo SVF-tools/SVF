@@ -156,6 +156,10 @@ struct MTXSolver : public CFLSolver
         SVFToLAGraphTerm;
     std::unordered_map<int, GrammarBase::Symbol> LAGraphToSVFTerm;
 
+    // Synthetic terminal inputs preserve supplied nonterminal relations.
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFNonTermToLAGraphInput;
+
     std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
         SVFTermToLAGraphNonTerm;
     std::unordered_map<int, GrammarBase::Symbol> LAGraphNonTermToSVFTerm;

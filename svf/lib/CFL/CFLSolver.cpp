@@ -242,6 +242,14 @@ void MTXSolver::setupTermMaps()
         SVFToLAGraphTerm[epsilonTerm] = -1;
         LAGraphToSVFTerm[-1] = epsilonTerm;
     }
+
+    // LAGraph starts nonterminal outputs empty. Give each original
+    // nonterminal a terminal input that can seed its existing graph edges.
+    for (const auto& [symbol, id] : SVFToLAGraphNonTerm)
+    {
+        SVFNonTermToLAGraphInput[symbol] = termsCount;
+        LAGraphToSVFTerm[termsCount++] = symbol;
+    }
 }
 
 void MTXSolver::setupNonTermMaps()
@@ -307,6 +315,14 @@ void MTXSolver::handleSingleNonTermRules()
             workList.pop_back();
             if (!visited.insert(current).second)
                 continue;
+
+            // X ->* Y must inherit supplied Y edges as well as Y's rules.
+            LAGraph_rule_WCNF inputRule{};
+            inputRule.nonterm = id;
+            inputRule.prod_A = SVFNonTermToLAGraphInput.at(current);
+            inputRule.prod_B = -1;
+            rules.push_back(inputRule);
+
             auto found = origRules.find(current);
             if (found == origRules.end())
                 continue;
@@ -389,11 +405,17 @@ void MTXSolver::convertGraphToLAGraph()
 
     for (auto& edgeIt : graph->getCFLEdges())
     {
-        auto LAGraphTerm = GrammarBase::Symbol(edgeIt->getEdgeKind());
-        if (SVFToLAGraphTerm.count(LAGraphTerm) == 0)
+        Symbol symbol(edgeIt->getEdgeKind());
+        int edgeKind;
+        auto terminal = SVFToLAGraphTerm.find(symbol);
+        auto nonterminal = SVFNonTermToLAGraphInput.find(symbol);
+        if (terminal != SVFToLAGraphTerm.end())
+            edgeKind = terminal->second;
+        else if (nonterminal != SVFNonTermToLAGraphInput.end())
+            edgeKind = nonterminal->second;
+        else
             continue;
 
-        auto edgeKind = SVFToLAGraphTerm.at(LAGraphTerm);
         if (edgeKind == -1)
             continue;
 
