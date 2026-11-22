@@ -805,8 +805,7 @@ struct AdvMTXSolver : public CFLSolver
             outputOwners.emplace_back(&output, &GrB_Matrix_free);
 
         auto begin_first = std::chrono::high_resolution_clock::now();
-        const u32_t configuredOptimizations =
-            Options::AdvancedMTXOptimizations();
+        u32_t configuredOptimizations = Options::AdvancedMTXOptimizations();
         if ((configuredOptimizations & ~u32_t(AllOptimizations)) != 0)
         {
             SVFUtil::errs()
