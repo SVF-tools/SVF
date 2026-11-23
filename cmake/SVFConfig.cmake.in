@@ -4,9 +4,6 @@
 # Ensure the CMake files in this package's directory can be found
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}" "${CMAKE_CURRENT_LIST_DIR}/Modules")
 
-# Ensure SVF's targets & settings are available publicly
-include("${CMAKE_CURRENT_LIST_DIR}/SVFTargets.cmake")
-
 # Set basic variables from this SVF build
 set(SVF_VERSION @SVF_VERSION@)
 set(SVF_BUILD_TYPE @SVF_BUILD_TYPE@)
@@ -69,9 +66,6 @@ set(SVF_BUILD_DIR "@SVF_BINARY_DIR@")
 set(SVF_BUILD_EXTAPI_BC "@SVF_BUILD_EXTAPI_BC@")
 set(SVF_EXTAPI_BC_NAME "@SVF_EXTAPI_BC_NAME@")
 
-# Add the absolute paths of the extapi.bc bitcode file to the imported target's compiler definitions interface
-target_compile_definitions(SVF::SvfFlags INTERFACE SVF_INSTALL_EXTAPI_BC="${SVF_INSTALL_EXTAPI_BC}")
-
 # Make `find_dependency()` available
 include(CMakeFindDependencyMacro)
 
@@ -80,6 +74,25 @@ find_dependency(Z3 REQUIRED)
 
 # Find upstream LLVM (required)
 find_dependency(LLVM CONFIG REQUIRED)
+
+# Find the public matrix-solver dependency and its transitive dependencies.
+find_dependency(GraphBLAS CONFIG REQUIRED)
+# LAGraph expects the compatibility target used by its FindGraphBLAS module.
+if(NOT TARGET GraphBLAS::GraphBLAS AND TARGET SuiteSparse::GraphBLAS)
+    get_target_property(_SVF_GRAPHBLAS_TARGET SuiteSparse::GraphBLAS ALIASED_TARGET)
+    if(NOT _SVF_GRAPHBLAS_TARGET)
+        set(_SVF_GRAPHBLAS_TARGET SuiteSparse::GraphBLAS)
+    endif()
+    add_library(GraphBLAS::GraphBLAS ALIAS ${_SVF_GRAPHBLAS_TARGET})
+    unset(_SVF_GRAPHBLAS_TARGET)
+endif()
+find_dependency(LAGraph CONFIG REQUIRED)
+
+# Import SVF targets after their dependencies are available.
+include("${CMAKE_CURRENT_LIST_DIR}/SVFTargets.cmake")
+
+# Add the absolute paths of the extapi.bc bitcode file to the imported target's compiler definitions interface
+target_compile_definitions(SVF::SvfFlags INTERFACE SVF_INSTALL_EXTAPI_BC="${SVF_INSTALL_EXTAPI_BC}")
 
 # Make the include/link directories & definitions available globally for users of SVF
 separate_arguments(_LLVM_DEFINITIONS NATIVE_COMMAND ${LLVM_DEFINITIONS})
