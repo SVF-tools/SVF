@@ -31,10 +31,9 @@
 #define INCLUDE_CFL_CFLSolver_H_
 
 #include "CFL/CFGrammar.h"
+#include "Graphs/CFLGraph.h"
 #include "Util/GeneralType.h"
 #include "Util/WorkList.h"
-#include "GraphBLAS.h"
-#include "Graphs/CFLGraph.h"
 #include "LAGraphX.h"
 #include "Util/Options.h"
 #include "Util/SVFUtil.h"
@@ -134,10 +133,94 @@ protected:
     WorkList worklist;
 };
 
-struct MTXSolver : public CFLSolver
+/// Shared GraphBLAS storage and graph conversion for matrix solvers.
+struct MatrixCFLSolver : public CFLSolver
+{
+    using MatrixOwner = std::unique_ptr<GrB_Matrix, decltype(&GrB_Matrix_free)>;
+
+    MatrixCFLSolver(CFLGraph* graph, CFGrammar* grammar)
+        : CFLSolver(graph, grammar)
+    {
+    }
+    MatrixCFLSolver(const MatrixCFLSolver&) = delete;
+    MatrixCFLSolver& operator=(const MatrixCFLSolver&) = delete;
+
+    std::unordered_map<NodeID, GrB_Index> SVFToLAGraphNodes;
+    std::unordered_map<GrB_Index, NodeID> LAGraphToSVFNodes;
+    // Owners must be destroyed before the slots they point into.
+    std::vector<GrB_Matrix> adjMatricesHolder;
+    std::vector<MatrixOwner> adjMatrices;
+    size_t nodeNum{};
+
+    void setupGraphNodesMaps()
+    {
+        SVFToLAGraphNodes.clear();
+        LAGraphToSVFNodes.clear();
+        GrB_Index index = 0;
+        for (const auto& [nodeID, node] : *graph)
+        {
+            SVFToLAGraphNodes[nodeID] = index;
+            LAGraphToSVFNodes[index++] = nodeID;
+        }
+        nodeNum = index;
+    }
+
+    void convertResultFromLAGraph(GrB_Matrix matrix, Symbol label)
+    {
+        GrB_Index count = 0;
+        checkLAGraphResult(GrB_Matrix_nvals(&count, matrix), "GrB_Matrix_nvals",
+                           nullptr);
+        std::vector<GrB_Index> rows(count);
+        std::vector<GrB_Index> columns(count);
+        auto values = std::make_unique<bool[]>(count);
+        checkLAGraphResult(
+            GrB_Matrix_extractTuples_BOOL(rows.data(), columns.data(),
+                                          values.get(), &count, matrix),
+            "GrB_Matrix_extractTuples_BOOL", nullptr);
+        for (GrB_Index i = 0; i < count; ++i)
+            if (values[i])
+                graph->addCFLEdge(
+                    graph->getGNode(LAGraphToSVFNodes.at(rows[i])),
+                    graph->getGNode(LAGraphToSVFNodes.at(columns[i])), label);
+    }
+
+protected:
+    // The caller keeps slots alive and at a stable address until owners die.
+    static std::vector<MatrixOwner> ownMatrices(std::vector<GrB_Matrix>& slots)
+    {
+        std::vector<MatrixOwner> owners;
+        owners.reserve(slots.size());
+        for (auto& slot : slots)
+            owners.emplace_back(&slot, &GrB_Matrix_free);
+        return owners;
+    }
+
+    void resetInputMatrices(size_t count)
+    {
+        setupGraphNodesMaps();
+        adjMatrices.clear();
+        adjMatricesHolder.assign(count, nullptr);
+        adjMatrices = ownMatrices(adjMatricesHolder);
+        for (auto& matrix : adjMatricesHolder)
+            checkLAGraphResult(
+                GrB_Matrix_new(&matrix, GrB_BOOL, nodeNum, nodeNum),
+                "GrB_Matrix_new", nullptr);
+    }
+
+    void insertInputEdge(size_t matrixIndex, const CFLEdge* edge)
+    {
+        checkLAGraphResult(
+            GrB_Matrix_setElement_BOOL(adjMatricesHolder.at(matrixIndex), true,
+                                       SVFToLAGraphNodes.at(edge->getSrcID()),
+                                       SVFToLAGraphNodes.at(edge->getDstID())),
+            "GrB_Matrix_setElement_BOOL", nullptr);
+    }
+};
+
+struct MTXSolver : public MatrixCFLSolver
 {
     MTXSolver(CFLGraph* _graph, CFGrammar* _grammar)
-        : CFLSolver(_graph, _grammar)
+        : MatrixCFLSolver(_graph, _grammar)
     {
         LAGraph_Init(nullptr);
         setupNonTermMaps();
@@ -164,16 +247,8 @@ struct MTXSolver : public CFLSolver
         SVFTermToLAGraphNonTerm;
     std::unordered_map<int, GrammarBase::Symbol> LAGraphNonTermToSVFTerm;
 
-    std::unordered_map<int, int> SVFToLAGraphNodes;
-    std::unordered_map<int, int> LAGraphToSVFNodes;
-
-    std::vector<GrB_Matrix> adjMatricesHolder;
-    std::vector<std::unique_ptr<GrB_Matrix, GrB_Info (*)(GrB_Matrix* mat)>>
-        adjMatrices;
-
     int termsCount{};
     int nonTermsCount{};
-    size_t nodeNum{};
     bool yetToBeSolved = false;
 
     inline bool pushIntoWorklist(const CFLEdge* item) override
@@ -195,14 +270,11 @@ struct MTXSolver : public CFLSolver
     void setupTermMaps();
     void setupNonTermMaps();
 
-    void setupGraphNodesMaps();
-
     void handleSingleNonTermRules();
     void convertGrammarToLAGraphRules();
 
     void convertGraphToLAGraph();
 
-    void convertResultFromLAGraph(GrB_Matrix output, Symbol label);
     void convertResultsFromLAGraph(const std::vector<GrB_Matrix>& outputs);
 
     void initialize() override
@@ -244,16 +316,9 @@ struct MTXSolver : public CFLSolver
     {
         auto begin_init = std::chrono::high_resolution_clock::now();
         initialize();
-        std::vector<GrB_Matrix> inputs(adjMatrices.size());
-        std::transform(adjMatrices.begin(), adjMatrices.end(), inputs.begin(),
-                       [](const auto& uniq_ptr) { return *uniq_ptr; });
 
         std::vector<GrB_Matrix> outputs(nonTermsCount, nullptr);
-        std::vector<std::unique_ptr<GrB_Matrix, decltype(&GrB_Matrix_free)>>
-            outputOwners;
-        outputOwners.reserve(outputs.size());
-        for (auto& output : outputs)
-            outputOwners.emplace_back(&output, &GrB_Matrix_free);
+        auto outputOwners = ownMatrices(outputs);
         auto end_init = std::chrono::high_resolution_clock::now();
         if (Options::CFLAliasMeasureAlgorithmRuntime())
         {
@@ -267,7 +332,7 @@ struct MTXSolver : public CFLSolver
         auto begin_first = std::chrono::high_resolution_clock::now();
         char message[LAGRAPH_MSG_LEN] = {};
         GrB_Info result = LAGraph_CFL_reachability(
-            outputs.data(), inputs.data(), termsCount, nonTermsCount,
+            outputs.data(), adjMatricesHolder.data(), termsCount, nonTermsCount,
             rules.data(), rules.size(), message);
         checkLAGraphResult(result, "LAGraph_CFL_reachability", message);
 
@@ -305,7 +370,7 @@ struct MTXSolver : public CFLSolver
     }
 };
 
-struct AdvMTXSolver : public CFLSolver
+struct AdvMTXSolver : public MatrixCFLSolver
 {
     enum Optimization : uint8_t
     {
@@ -320,7 +385,7 @@ struct AdvMTXSolver : public CFLSolver
         BlockOptimization;
 
     AdvMTXSolver(CFLGraph* _graph, CFGrammar* _grammar)
-        : CFLSolver(_graph, _grammar)
+        : MatrixCFLSolver(_graph, _grammar)
     {
         normalCheckIndices();
         LAGraph_Init(nullptr);
@@ -570,40 +635,9 @@ struct AdvMTXSolver : public CFLSolver
         return !yetToBeSolved;
     }
 
-    void setupGraphNodesMaps()
-    {
-        int i = 0;
-        for (auto&& [node_id, node_ptr] : *graph)
-        {
-            SVFToLAGraphNodes[node_id] = i;
-            LAGraphToSVFNodes[i] = node_id;
-            ++i;
-        }
-    }
-
     void convertGraphToLAGraph()
     {
-        setupGraphNodesMaps();
-
-        // terminal to edge map
-        std::unordered_map<int, std::vector<std::pair<int, int>>> adjMat;
-        nodeNum = graph->getTotalNodeNum();
-        assert(SVFToLAGraphNodes.size() == nodeNum);
-
-        // TODO Wrong? Should account for additional indices of symbols,
-        // added when finding max of index
-        adjMatricesHolder.resize(symbolsCount);
-        adjMatrices.clear();
-        adjMatrices.reserve(symbolsCount);
-        for (int i = 0; i != int(symbolsCount); ++i)
-        {
-            adjMatrices.push_back(
-                std::unique_ptr<GrB_Matrix, GrB_Info (*)(GrB_Matrix* mat)>{
-                    &adjMatricesHolder[i], GrB_Matrix_free});
-            GrB_Matrix* curTermMatrix = adjMatrices[i].get();
-            assert(GrB_Matrix_new(curTermMatrix, GrB_BOOL, nodeNum, nodeNum) ==
-                   GrB_SUCCESS);
-        }
+        resetInputMatrices(symbolsCount);
 
         auto& kindToAttrMap = grammar->getKindToAttrsMap();
         for (auto& edgeIt : graph->getCFLEdges())
@@ -624,11 +658,7 @@ struct AdvMTXSolver : public CFLSolver
             if (edgeKind == -1)
                 continue;
 
-            auto srcId = SVFToLAGraphNodes.at(edgeIt->getSrcID());
-            auto dstId = SVFToLAGraphNodes.at(edgeIt->getDstID());
-            GrB_Matrix* curTermMatrix = adjMatrices[edgeKind].get();
-            assert(GrB_Matrix_setElement_BOOL(*curTermMatrix, true, srcId,
-                                              dstId) == GrB_SUCCESS);
+            insertInputEdge(edgeKind, edgeIt);
         }
     }
 
@@ -754,28 +784,6 @@ struct AdvMTXSolver : public CFLSolver
         return rules;
     }
 
-    void convertResultFromLAGraph(GrB_Matrix matrix, Symbol label)
-    {
-        GrB_Index nonZeroElems = 0;
-        assert(GrB_Matrix_nvals(&nonZeroElems, matrix) == 0 &&
-               "On matrix nonzero element amount extraction");
-        std::vector<GrB_Index> rowIndices(nonZeroElems);
-        std::vector<GrB_Index> colIndices(nonZeroElems);
-        auto vals = std::make_unique<bool[]>(nonZeroElems);
-        GrB_Matrix_extractTuples_BOOL(rowIndices.data(), colIndices.data(),
-                                      vals.get(), &nonZeroElems, matrix);
-        for (size_t i = 0; i < nonZeroElems; ++i)
-        {
-            if (!vals[i])
-                continue;
-            auto* SrcNode =
-                graph->getGNode(LAGraphToSVFNodes.at(rowIndices[i]));
-            auto* DstNode =
-                graph->getGNode(LAGraphToSVFNodes.at(colIndices[i]));
-            graph->addCFLEdge(SrcNode, DstNode, label);
-        }
-    }
-
     void convertResultsFromLAGraph(const std::vector<GrB_Matrix>& outputs)
     {
         for (int LAGraphSymbolId = 0, endI = outputs.size();
@@ -794,15 +802,8 @@ struct AdvMTXSolver : public CFLSolver
     void solve() override
     {
         convertGraphToLAGraph();
-        std::vector<GrB_Matrix> inputs(adjMatrices.size());
-        std::transform(adjMatrices.begin(), adjMatrices.end(), inputs.begin(),
-                       [](const auto& uniq_ptr) { return *uniq_ptr; });
         std::vector<GrB_Matrix> outputs(symbolsCount, nullptr);
-        std::vector<std::unique_ptr<GrB_Matrix, decltype(&GrB_Matrix_free)>>
-            outputOwners;
-        outputOwners.reserve(outputs.size());
-        for (auto& output : outputs)
-            outputOwners.emplace_back(&output, &GrB_Matrix_free);
+        auto outputOwners = ownMatrices(outputs);
 
         auto begin_first = std::chrono::high_resolution_clock::now();
         u32_t configuredOptimizations = Options::AdvancedMTXOptimizations();
@@ -817,8 +818,8 @@ struct AdvMTXSolver : public CFLSolver
 
         char message[LAGRAPH_MSG_LEN] = {};
         GrB_Info result = LAGraph_CFL_reachability_adv(
-            outputs.data(), inputs.data(), symbolsCount, LAGraphRules.data(),
-            LAGraphRules.size(), message,
+            outputs.data(), adjMatricesHolder.data(), symbolsCount,
+            LAGraphRules.data(), LAGraphRules.size(), message,
             static_cast<int8_t>(configuredOptimizations));
         checkLAGraphResult(result, "LAGraph_CFL_reachability_adv", message);
         auto end_first = std::chrono::high_resolution_clock::now();
@@ -847,9 +848,6 @@ private:
     bool yetToBeSolved = false;
     // TODO Style
     size_t symbolsCount = 0;
-    size_t nodeNum = 0;
-    std::unordered_map<int, int> SVFToLAGraphNodes;
-    std::unordered_map<int, int> LAGraphToSVFNodes;
     std::unordered_map<int, GrammarBase::Symbol> LAGraphToSVFSymbol;
     std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
         SVFToLAGraphSymbol;
@@ -866,9 +864,6 @@ private:
     std::unordered_map<int, std::vector<unsigned>> symbolAttributes;
     std::unordered_map<int, int> symbolKindToBase;
     std::unordered_map<int, int> SVFSymbolKindToMaxAttrVal;
-    std::vector<GrB_Matrix> adjMatricesHolder;
-    std::vector<std::unique_ptr<GrB_Matrix, GrB_Info (*)(GrB_Matrix* mat)>>
-        adjMatrices;
     std::vector<LAGraph_rule_EWCNF> LAGraphRules;
 };
 

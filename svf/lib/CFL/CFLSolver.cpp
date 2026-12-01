@@ -290,17 +290,6 @@ void MTXSolver::setupNonTermMaps()
             insertProduction(prod, false);
 }
 
-void MTXSolver::setupGraphNodesMaps()
-{
-    int i = 0;
-    for (auto&& [node_id, node_ptr] : *graph)
-    {
-        SVFToLAGraphNodes[node_id] = i;
-        LAGraphToSVFNodes[i] = node_id;
-        ++i;
-    }
-}
-
 void MTXSolver::handleSingleNonTermRules()
 {
     std::unordered_map<GrammarBase::Symbol, GrammarBase::Productions,
@@ -385,23 +374,7 @@ void MTXSolver::convertGrammarToLAGraphRules()
 
 void MTXSolver::convertGraphToLAGraph()
 {
-    // terminal to edge map
-    setupGraphNodesMaps();
-    nodeNum = graph->getTotalNodeNum();
-    assert(SVFToLAGraphNodes.size() == nodeNum);
-    // Owners point into the handle vector, so free before resizing it.
-    adjMatrices.clear();
-    adjMatricesHolder.resize(termsCount);
-    adjMatrices.reserve(termsCount);
-    for (int i = 0; i != termsCount; ++i)
-    {
-        adjMatrices.push_back(
-            std::unique_ptr<GrB_Matrix, GrB_Info (*)(GrB_Matrix* mat)>{
-                &adjMatricesHolder[i], GrB_Matrix_free});
-        GrB_Matrix* curTermMatrix = adjMatrices[i].get();
-        assert(GrB_Matrix_new(curTermMatrix, GrB_BOOL, nodeNum, nodeNum) ==
-               GrB_SUCCESS);
-    }
+    resetInputMatrices(termsCount);
 
     for (auto& edgeIt : graph->getCFLEdges())
     {
@@ -419,32 +392,7 @@ void MTXSolver::convertGraphToLAGraph()
         if (edgeKind == -1)
             continue;
 
-        auto srcId = SVFToLAGraphNodes.at(edgeIt->getSrcID());
-        auto dstId = SVFToLAGraphNodes.at(edgeIt->getDstID());
-        GrB_Matrix* curTermMatrix = adjMatrices[edgeKind].get();
-        assert(GrB_Matrix_setElement_BOOL(*curTermMatrix, true, srcId, dstId) ==
-               GrB_SUCCESS);
-    }
-}
-
-void MTXSolver::convertResultFromLAGraph(GrB_Matrix matrix, Symbol label)
-{
-    GrB_Index nonZeroElems = 0;
-
-    assert(GrB_Matrix_nvals(&nonZeroElems, matrix) == 0 &&
-           "On matrix nonzero element amount extraction");
-    std::vector<GrB_Index> rowIndices(nonZeroElems);
-    std::vector<GrB_Index> colIndices(nonZeroElems);
-    auto vals = std::make_unique<bool[]>(nonZeroElems);
-    GrB_Matrix_extractTuples_BOOL(rowIndices.data(), colIndices.data(),
-                                  vals.get(), &nonZeroElems, matrix);
-    for (size_t i = 0; i < nonZeroElems; ++i)
-    {
-        if (!vals[i])
-            continue;
-        auto* SrcNode = graph->getGNode(LAGraphToSVFNodes[rowIndices[i]]);
-        auto* DstNode = graph->getGNode(LAGraphToSVFNodes[colIndices[i]]);
-        graph->addCFLEdge(SrcNode, DstNode, label);
+        insertInputEdge(edgeKind, edgeIt);
     }
 }
 
