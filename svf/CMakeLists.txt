@@ -35,7 +35,11 @@ target_sources(
 # Only expose the headers in the source tree to in-tree users of SVF
 target_include_directories(SvfCore PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>)
 
-target_link_libraries(SvfCore PUBLIC LAGraphX)
+if(BUILD_SHARED_LIBS)
+  target_link_libraries(SvfCore PUBLIC LAGraphX)
+else()
+  target_link_libraries(SvfCore PUBLIC LAGraphX_static)
+endif()
 
 # Set the library & .so version of the core library
 set_target_properties(SvfCore PROPERTIES VERSION ${SVF_VERSION} SOVERSION ${SVF_VERSION_MAJOR})
