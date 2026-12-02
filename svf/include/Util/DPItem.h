@@ -134,11 +134,11 @@ class StmtDPItem : public DPItem
 
 
 protected:
-    const LocCond* curloc;
+    LocCond curloc;
 
 public:
     /// Constructor
-    StmtDPItem(NodeID c, const LocCond* locCond) : DPItem(c), curloc(locCond)
+    StmtDPItem(NodeID c, LocCond locCond) : DPItem(c), curloc(locCond)
     {
     }
     /// Copy constructor
@@ -151,17 +151,17 @@ public:
     {
     }
     /// Get context
-    inline const LocCond* getLoc() const
+    inline LocCond getLoc() const
     {
         return this->curloc;
     }
     /// Set location
-    inline void setLoc(const LocCond* l)
+    inline void setLoc(LocCond l)
     {
         this->curloc = l;
     }
     /// Set location and pointer id
-    inline void setLocVar(const LocCond* l,NodeID v)
+    inline void setLocVar(LocCond l,NodeID v)
     {
         this->curloc = l;
         this->cur = v;
@@ -197,7 +197,7 @@ public:
     }
     inline void dump() const
     {
-        SVFUtil::outs() << "statement " << *(this->curloc)  << ", var " << this->cur << "\n";
+        SVFUtil::outs() << "statement " << this->curloc  << ", var " << this->cur << "\n";
     }
 };
 
@@ -393,7 +393,7 @@ private:
     ContextCond context;
 public:
     /// Constructor
-    CxtStmtDPItem(const CxtVar& var, const LocCond* locCond) : StmtDPItem<LocCond>(var.get_id(),locCond), context(var.get_cond())
+    CxtStmtDPItem(const CxtVar& var, LocCond locCond) : StmtDPItem<LocCond>(var.get_id(),locCond), context(var.get_cond())
     {
     }
     /// Copy constructor
@@ -466,7 +466,7 @@ public:
     }
     inline void dump() const
     {
-        SVFUtil::outs() << "statement " << *(this->curloc)  << ", var " << this->cur << " ";
+        SVFUtil::outs() << "statement " << this->curloc  << ", var " << this->cur << " ";
         SVFUtil::outs() << this->context.toString()  <<"\n";
     }
 };
@@ -579,7 +579,7 @@ struct std::hash<SVF::StmtDPItem<LocCond>>
 {
     size_t operator()(const SVF::StmtDPItem<LocCond> &sdpi) const
     {
-        SVF::Hash<std::pair<SVF::NodeID, const LocCond *>> h;
+        SVF::Hash<std::pair<SVF::NodeID, LocCond>> h;
         return h(std::make_pair(sdpi.getCurNodeID(), sdpi.getLoc()));
     }
 };
@@ -590,7 +590,7 @@ struct std::hash<SVF::CxtStmtDPItem<LocCond>>
 {
     size_t operator()(const SVF::CxtStmtDPItem<LocCond> &csdpi) const
     {
-        SVF::Hash<std::pair<SVF::NodeID, std::pair<const LocCond *, SVF::ContextCond>>> h;
+        SVF::Hash<std::pair<SVF::NodeID, std::pair<LocCond, SVF::ContextCond>>> h;
         return h(std::make_pair(csdpi.getCurNodeID(),
                                 std::make_pair(csdpi.getLoc(), csdpi.getCond())));
     }

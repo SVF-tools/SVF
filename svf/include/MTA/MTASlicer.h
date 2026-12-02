@@ -52,21 +52,17 @@ namespace SVF
 {
 
 // Forward declarations
-class SVFG;
-class VFGNode;          // SVFGNode is a typedef for VFGNode
+class ThreadAwareVFG;
 class PointerAnalysis;
 
 struct ValueFlowSlice
 {
-    OrderedSet<const SVFGNode*> svfgNodes;
+    NodeBS vfgNodes; ///< IDs of nodes of the thread-aware value-flow graph
     OrderedSet<const ICFGNode*> icfgNodes;
 
-    NodeBS nodeIds() const
+    const NodeBS& nodeIds() const
     {
-        NodeBS ids;
-        for (const SVFGNode* node : svfgNodes)
-            ids.set(node->getId());
-        return ids;
+        return vfgNodes;
     }
 };
 
@@ -122,7 +118,7 @@ class MTASlicerBase
 {
 public:
     MTASlicerBase(PAG* pag, AndersenBase* pta, MHP* mhp,
-                  LockAnalysis* lockAnalysis, SVFG* svfg = nullptr);
+                  LockAnalysis* lockAnalysis, ThreadAwareVFG* vfg = nullptr);
 
 protected:
     PAG* pag;
@@ -130,23 +126,19 @@ protected:
     MHP* mhp;
     LockAnalysis* lockAnalysis;
     CallGraph* callGraph;
-    SVFG* svfg;   ///< thread-aware VFG_pre (PTA/Single slicers; null for MTA)
+    ThreadAwareVFG* vfg;   ///< thread-aware VFG_pre (PTA/Single slicers; null for MTA)
 
     // === Data flow analysis helper ===
-    /// The SVFG-node granularity of the data-dependence slice above: the set of
+    /// The node granularity of the data-dependence slice above: the set of
     /// VFG nodes reachable backward from the seeds. ThreadVF(VFG'_pre) is exactly
     /// the thread-aware edges whose *both* endpoints lie in this set, so ILA
     /// slicing uses it to restrict the [THREAD-VF] sources to surviving edges.
-    OrderedSet<const VFGNode*> computeDataDependenceSVFGNodes(
-        const OrderedSet<const SVFStmt*>& seeds, SVFG* svfg);
-
-    static void enqueueSVFGNode(const SVFGNode* node,
-                                OrderedSet<const SVFGNode*>& visited,
-                                std::deque<const SVFGNode*>& worklist);
+    NodeBS computeDataDependenceVFGNodes(
+        const OrderedSet<const SVFStmt*>& seeds, ThreadAwareVFG* vfg);
 
     /// Project the retained VFG nodes (plus the seeds) onto their ICFG nodes.
-    OrderedSet<const ICFGNode*> svfgNodesToICFGNodes(
-        const OrderedSet<const VFGNode*>& nodes, const OrderedSet<const SVFStmt*>& seeds);
+    OrderedSet<const ICFGNode*> vfgNodesToICFGNodes(
+        const NodeBS& nodes, const OrderedSet<const SVFStmt*>& seeds);
 
     // === Thread analysis helpers ===
     OrderedSet<const CallICFGNode*> getDependentThreadCreate(const ICFGNode* node);
@@ -202,7 +194,7 @@ class MultiStageSlicer : public MTASlicerBase
 {
 public:
     MultiStageSlicer(PAG* pag, AndersenBase* pta, MHP* mhp,
-                     LockAnalysis* lockAnalysis, SVFG* svfg = nullptr);
+                     LockAnalysis* lockAnalysis, ThreadAwareVFG* vfg = nullptr);
 
     /**
      * Stage 1: the ILA slice (synchronization + function expansion for the IRView).
@@ -224,7 +216,7 @@ public:
      */
     ValueFlowSlice runPTASlicing(
         const OrderedSet<const SVFStmt*>& vulnerableStatements,
-        SVFG* refinedMainVFG);
+        ThreadAwareVFG* refinedMainVFG);
 
     /// Compute the pre-candidate slice used to restrict [THREAD-VF] sources and
     /// scope construction of the refined main overlay.
@@ -253,7 +245,7 @@ class SingleSlicer : public MTASlicerBase
 {
 public:
     SingleSlicer(PAG* pag, AndersenBase* pta, MHP* mhp,
-                 LockAnalysis* lockAnalysis, SVFG* svfg = nullptr);
+                 LockAnalysis* lockAnalysis, ThreadAwareVFG* vfg = nullptr);
 
     /**
      * Perform unified slicing combining synchronization, data, and call dependence.

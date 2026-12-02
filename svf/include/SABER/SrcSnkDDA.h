@@ -1,20 +1,19 @@
-//===- SrcSnkDDA.h -- Source-sink analyzer-----------------------------------//
+//===- SrcSnkDDA.h -- Source-sink analysis of SABER -------------------------//
 //
 //                     SVF: Static Value-Flow Analysis
 //
-// Copyright (C) <2013->  <Yulei Sui>
+// Copyright (C) <2013-2026>  <Yulei Sui>
 //
-
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU Affero General Public License as published by
 // the Free Software Foundation, either version 3 of the License, or
 // (at your option) any later version.
-
+//
 // This program is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU Affero General Public License for more details.
-
+//
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
@@ -23,305 +22,248 @@
 /*
  * SrcSnkDDA.h
  *
- *  Created on: Apr 1, 2014
- *      Author: Yulei Sui
+ * Source-sink value-flow analysis of SABER (with program slicing on the
+ * SVFG), the base of the leak / file / double-free checkers.
  *
- * The implementation is based on
- * (1) Yulei Sui, Ding Ye, and Jingling Xue. "Static Memory Leak Detection Using Full-Sparse Value-Flow Analysis".
- * 2012 International Symposium on Software Testing and Analysis (ISSTA'12)
- *
- * (2) Yulei Sui, Ding Ye, and Jingling Xue. "Detecting Memory Leaks Statically with Full-Sparse Value-Flow Analysis".
- * IEEE Transactions on Software Engineering (TSE'14)
+ * The SVFG is changed before the analysis: the direct edge
+ * from a dereferenced pointer's definition to a load or store is removed, the
+ * indirect in-edges of strong-update stores are removed, and every pointer
+ * argument of a deallocation (or fclose) call gets an extra actual-parameter
+ * node with only an edge from the argument's definition. Those extra nodes
+ * are not SVFG members: they are numbered after the members.
  */
 
-#ifndef SRCSNKANALYSIS_H_
-#define SRCSNKANALYSIS_H_
+#ifndef INCLUDE_SABER_SRCSNKDDA_H_
+#define INCLUDE_SABER_SRCSNKDDA_H_
 
-#include "Graphs/SVFG.h"
-#include "SABER/ProgSlice.h"
-#include "SABER/SaberSVFGBuilder.h"
-#include "Util/GraphReachSolver.h"
 #include "Util/SVFBugReport.h"
+#include "Graphs/SVFG.h"
+#include "SABER/SaberCondAllocator.h"
+#include "Util/DPItem.h"
+#include "Util/WorkList.h"
 
 namespace SVF
 {
 
-typedef GraphReachSolver<SVFG*,CxtDPItem> CFLSrcSnkSolver;
+class AndersenWaveDiff;
 
-/*!
- * General source-sink analysis, which serves as a base analysis to be extended for various clients
- */
-class SrcSnkDDA : public CFLSrcSnkSolver
+class SrcSnkDDA
 {
-
 public:
-    typedef ProgSlice::SVFGNodeSet SVFGNodeSet;
-    typedef Map<const SVFGNode*,ProgSlice*> SVFGNodeToSliceMap;
-    typedef SVFGNodeSet::const_iterator SVFGNodeSetIter;
-    typedef CxtDPItem DPIm;
-    typedef Set<DPIm> DPImSet;							///< dpitem set
-    typedef Map<const SVFGNode*, DPImSet> SVFGNodeToDPItemsMap; 	///< map a SVFGNode to its visited dpitems
+    typedef SVFG::MemberID MemberID;
+    typedef SaberCondAllocator::Condition Condition;
+    typedef OrderedSet<NodeID> NodeSet;
     typedef Set<const CallICFGNode*> CallSiteSet;
-    typedef NodeBS SVFGNodeBS;
-    typedef ProgSlice::VFWorkList WorkList;
 
-private:
-    ProgSlice* _curSlice;		/// current program slice
-    SVFGNodeSet sources;		/// source nodes
-    SVFGNodeSet sinks;		/// source nodes
-    std::unique_ptr<SaberCondAllocator> saberCondAllocator;
-    SVFGNodeToDPItemsMap nodeToDPItemsMap;	///<  record forward visited dpitems
-    SVFGNodeSet visitedSet;	///<  record backward visited nodes
+    SrcSnkDDA();
+    virtual ~SrcSnkDDA();
 
-protected:
-    SaberSVFGBuilder memSSA;
-    SVFG* svfg;
-    CallGraph* callgraph;
-    SVFBugReport report; /// Bug Reporter
-
-public:
-
-    /// Constructor
-    SrcSnkDDA() : _curSlice(nullptr), svfg(nullptr), callgraph(nullptr)
+    virtual bool runOnModule(PAG*)
     {
-        saberCondAllocator = std::make_unique<SaberCondAllocator>();
+        analyze();
+        return false;
     }
-    /// Destructor
-    ~SrcSnkDDA() override
-    {
-        svfg = nullptr;
-
-        delete _curSlice;
-        _curSlice = nullptr;
-
-        /// the following shared by multiple checkers, thus can not be released.
-        //if (callgraph != nullptr)
-        //    delete callgraph;
-        //callgraph = nullptr;
-
-        //if(pathCondAllocator)
-        //    delete pathCondAllocator;
-        //pathCondAllocator = nullptr;
-    }
-
-    /// Start analysis here
     virtual void analyze();
-
-    /// Initialize analysis
     virtual void initialize();
 
-    /// Finalize analysis
-    virtual void finalize()
+    virtual void initSrcs() = 0;
+    virtual void initSnks() = 0;
+    virtual bool isSourceLikeFun(const FunObjVar*)
     {
-        dumpSlices();
+        return false;
+    }
+    virtual bool isSinkLikeFun(const FunObjVar*)
+    {
+        return false;
     }
 
-    /// Get PAG
-    PAG* getPAG() const
-    {
-        return PAG::getPAG();
-    }
-
-    /// Get SVFG
     inline const SVFG* getSVFG() const
     {
-        return graph();
+        return graph.get();
+    }
+    inline const NodeSet& getSources() const
+    {
+        return sources;
+    }
+    inline const NodeSet& getSinks() const
+    {
+        return sinks;
+    }
+    inline const SVFBugReport& getBugReport() const
+    {
+        return report;
+    }
+    SaberCondAllocator* getSaberCondAllocator() const
+    {
+        return condAllocator.get();
     }
 
-    /// Get Callgraph
+protected:
+    virtual void reportBug() = 0;
+
+    /// Nodes: SVFG members, then the extra actual parameters.
+    //@{
+    inline bool isExtraNode(NodeID n) const
+    {
+        return n >= graph->getMemberNum();
+    }
+    SVFValue::GNodeK getKind(NodeID n) const;
+    const ICFGNode* getICFGNode(NodeID n) const;
+    const SVFBasicBlock* getBB(NodeID n) const;
+    /// VFGNode::getValue
+    const SVFVar* getValue(NodeID n) const;
+    const FunObjVar* getFun(NodeID n) const;
+    /// f(dst, edge kind, call site ID)
+    template <typename F> void forEachSucc(NodeID n, F f) const;
+    /// f(src, edge kind, call site ID)
+    template <typename F> void forEachPred(NodeID n, F f) const;
+    NodeID getDef(const ValVar* var) const;
+    /// VFG::getActualParmVFGNode, after AddExtActualParmSVFGNodes
+    NodeID getActualParm(const ValVar* arg, const CallICFGNode* cs) const;
+    NodeID getStmtNode(const SVFStmt* stmt) const;
+    //@}
+
+    inline bool isGlobalNode(NodeID n) const
+    {
+        return !isExtraNode(n) && globalMembers.test(n);
+    }
+    inline bool isSource(NodeID n) const
+    {
+        return sources.count(n);
+    }
+    inline bool isSink(NodeID n) const
+    {
+        return sinks.count(n);
+    }
+    inline void addToSources(NodeID n)
+    {
+        sources.insert(n);
+    }
+    inline void addToSinks(NodeID n)
+    {
+        sinks.insert(n);
+    }
     inline CallGraph* getCallgraph() const
     {
         return callgraph;
     }
 
-    /// Whether this svfg node may access global variable
-    inline bool isGlobalSVFGNode(const SVFGNode* node) const
-    {
-        return memSSA.isGlobalSVFGNode(node);
-    }
-    /// Slice operations
-    //@{
-    virtual void setCurSlice(const SVFGNode* src);
+    bool isInAWrapper(NodeID src, CallSiteSet& csSet);
 
-    inline ProgSlice* getCurSlice() const
+    /// The current slice (ProgSlice).
+    //@{
+    inline NodeID getSource() const
     {
-        return _curSlice;
+        return source;
     }
-    inline void addSinkToCurSlice(const SVFGNode* node)
+    /// Reaching a global counts as reaching a sink on every path.
+    inline bool isAllPathReachable() const
     {
-        _curSlice->addToSinks(node);
-        addToCurForwardSlice(node);
+        return allReachable || reachGlobal;
     }
-    inline bool isInCurForwardSlice(const SVFGNode* node)
+    inline bool isSomePathReachable() const
     {
-        return _curSlice->inForwardSlice(node);
+        return partialReachable || reachGlobal;
     }
-    inline bool isInCurBackwardSlice(const SVFGNode* node)
-    {
-        return _curSlice->inBackwardSlice(node);
-    }
-    inline void addToCurForwardSlice(const SVFGNode* node)
-    {
-        _curSlice->addToForwardSlice(node);
-    }
-    inline void addToCurBackwardSlice(const SVFGNode* node)
-    {
-        _curSlice->addToBackwardSlice(node);
-    }
+    bool isSatisfiableForAll();
+    bool isSatisfiableForPairs();
+    std::string evalFinalCond() const;
+    void evalFinalCond2Event(GenericBug::EventStack& eventStack) const;
     //@}
 
-    /// Initialize sources and sinks
-    ///@{
-    virtual void initSrcs() = 0;
-    virtual void initSnks() = 0;
-    virtual bool isSourceLikeFun(const FunObjVar* fun)
+    PAG* pag;
+    AndersenWaveDiff* ander = nullptr;
+    CallGraph* callgraph = nullptr;
+    std::unique_ptr<SVFG> graph;
+    SVFBugReport report;
+
+    /// Build the SVFG (with the indirect calls Andersen resolved) and change
+    /// it for SABER: dereference direct edges and strong-update stores'
+    /// indirect in-edges removed and the extra actual parameters added.
+    void buildGraph(bool ptrOnly);
+    /// Members plus extra actual parameters.
+    inline u32_t getNodeNum() const
     {
-        return false;
+        return graph->getMemberNum() + extraParms.size();
     }
 
-    virtual bool isSinkLikeFun(const FunObjVar* fun)
-    {
-        return false;
-    }
+private:
+    void collectGlobals();
+    PointsTo& collectPtsChain(NodeID id, Map<NodeID, PointsTo>& cache);
+    bool accessGlobal(const SVFVar* var) const;
+    bool isStrongUpdate(MemberID store) const;
+    void rmDerefDirEdges();
+    void rmIncomingEdgeForSUStore();
+    void addExtActualParmNodes();
 
-    bool isSource(const SVFGNode* node) const
-    {
-        return getSources().find(node)!=getSources().end();
-    }
+    void setCurSlice(NodeID src);
+    void forwardTraverse(NodeID src);
+    void backwardTraverse(NodeID sink);
+    bool allPathReachableSolve();
+    Condition computeInvalidCondFromRemovedSUVFEdge(NodeID cur);
+    Condition getVFCond(NodeID n) const;
+    bool setVFCond(NodeID n, const Condition& cond);
+    void setCurEvalNode(NodeID n);
 
-    bool isSink(const SVFGNode* node) const
-    {
-        return getSinks().find(node)!=getSinks().end();
-    }
-    ///@}
+    std::unique_ptr<SaberCondAllocator> condAllocator;
+    NodeSet sources;
+    NodeSet sinks;
 
-    /// Identify allocation wrappers
-    bool isInAWrapper(const SVFGNode* src, CallSiteSet& csIdSet);
+    PointsTo globs;
+    NodeBS globalMembers;
+    /// Strong-update stores' removed indirect in-edges, by source store.
+    Map<MemberID, OrderedSet<MemberID>> removedSUVFEdges;
 
-    /// report bug on the current analyzed slice
-    virtual void reportBug(ProgSlice* slice) = 0;
+    /// Extra actual parameters: (var, callsite, definition) per extra node.
+    struct ExtraParm
+    {
+        const ValVar* var;
+        const CallICFGNode* cs;
+        MemberID def;
+    };
+    std::vector<ExtraParm> extraParms;
+    Map<std::pair<NodeID, const CallICFGNode*>, NodeID> extraParmOf;
+    Map<MemberID, std::vector<NodeID>> extraSuccs;
 
-    /// Get sources/sinks
-    //@{
-    inline const SVFGNodeSet& getSources() const
-    {
-        return sources;
-    }
-    inline SVFGNodeSetIter sourcesBegin() const
-    {
-        return sources.begin();
-    }
-    inline SVFGNodeSetIter sourcesEnd() const
-    {
-        return sources.end();
-    }
-    inline void addToSources(const SVFGNode* node)
-    {
-        sources.insert(node);
-    }
-    inline const SVFGNodeSet& getSinks() const
-    {
-        return sinks;
-    }
-    inline SVFGNodeSetIter sinksBegin() const
-    {
-        return sinks.begin();
-    }
-    inline SVFGNodeSetIter sinksEnd() const
-    {
-        return sinks.end();
-    }
-    inline void addToSinks(const SVFGNode* node)
-    {
-        sinks.insert(node);
-    }
-    //@}
-
-    /// Get saber condition allocator
-    SaberCondAllocator* getSaberCondAllocator() const
-    {
-        return saberCondAllocator.get();
-    }
-
-    inline const SVFBugReport& getBugReport() const
-    {
-        return report;
-    }
-
-protected:
-    /// Forward traverse
-    inline void FWProcessCurNode(const DPIm& item) override
-    {
-        const SVFGNode* node = getNode(item.getCurNodeID());
-        if(isSink(node))
-        {
-            addSinkToCurSlice(node);
-            _curSlice->setPartialReachable();
-        }
-        else
-            addToCurForwardSlice(node);
-    }
-    /// Backward traverse
-    inline void BWProcessCurNode(const DPIm& item) override
-    {
-        const SVFGNode* node = getNode(item.getCurNodeID());
-        if(isInCurForwardSlice(node))
-        {
-            addToCurBackwardSlice(node);
-        }
-    }
-    /// Propagate information forward by matching context
-    void FWProcessOutgoingEdge(const DPIm& item, SVFGEdge* edge) override;
-    /// Propagate information backward without matching context, as forward analysis already did it
-    void BWProcessIncomingEdge(const DPIm& item, SVFGEdge* edge) override;
-    /// Whether has been visited or not, in order to avoid recursion on SVFG
-    //@{
-    inline bool forwardVisited(const SVFGNode* node, const DPIm& item)
-    {
-        SVFGNodeToDPItemsMap::const_iterator it = nodeToDPItemsMap.find(node);
-        if(it!=nodeToDPItemsMap.end())
-            return it->second.find(item)!=it->second.end();
-        else
-            return false;
-    }
-    inline void addForwardVisited(const SVFGNode* node, const DPIm& item)
-    {
-        nodeToDPItemsMap[node].insert(item);
-    }
-    inline bool backwardVisited(const SVFGNode* node)
-    {
-        return visitedSet.find(node)!=visitedSet.end();
-    }
-    inline void addBackwardVisited(const SVFGNode* node)
-    {
-        visitedSet.insert(node);
-    }
-    inline void clearVisitedMap()
-    {
-        nodeToDPItemsMap.clear();
-        visitedSet.clear();
-    }
-    //@}
-
-    /// Whether it is all path reachable from a source
-    virtual bool isAllPathReachable()
-    {
-        return _curSlice->isAllReachable();
-    }
-    /// Whether it is some path reachable from a source
-    virtual bool isSomePathReachable()
-    {
-        return _curSlice->isPartialReachable();
-    }
-    /// Dump SVFG with annotated slice information
-    //@{
-    void dumpSlices();
-    void annotateSlice(ProgSlice* slice);
-    void printZ3Stat();
-    //@}
-
+    /// Slice state.
+    NodeID source = 0;
+    OrderedSet<NodeID> sliceSinks, forwardSlice, backwardSlice;
+    bool partialReachable = false, allReachable = false, reachGlobal = false;
+    Map<NodeID, Condition> conds;
+    Condition finalCond;
+    Map<NodeID, Set<CxtDPItem>> forwardVisited;
+    Set<NodeID> backwardVisited;
 };
+
+template <typename F>
+void SrcSnkDDA::forEachSucc(NodeID n, F f) const
+{
+    if (isExtraNode(n))
+        return;
+    graph->forEachSucc(n, [&](const SVFG::Edge& e)
+    {
+        f(e.dst, e.kind, e.csId);
+    });
+    auto it = extraSuccs.find(n);
+    if (it != extraSuccs.end())
+        for (NodeID x : it->second)
+            f(x, SVFG::IntraDir, 0);
+}
+
+template <typename F>
+void SrcSnkDDA::forEachPred(NodeID n, F f) const
+{
+    if (isExtraNode(n))
+    {
+        f(extraParms[n - graph->getMemberNum()].def, SVFG::IntraDir, 0);
+        return;
+    }
+    graph->forEachPred(n, [&](const SVFG::Edge& e)
+    {
+        f(e.src, e.kind, e.csId);
+    });
+}
 
 } // End namespace SVF
 
-#endif /* SRCSNKANALYSIS_H_ */
+#endif /* INCLUDE_SABER_SRCSNKDDA_H_ */

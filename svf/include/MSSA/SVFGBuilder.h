@@ -37,50 +37,33 @@
 namespace SVF
 {
 
+class MRGenerator;
+
 /*!
- * SVFG Builder
+ * SVFG Builder: memory SSA, then the SVFG built from it.
  */
 class SVFGBuilder
 {
 
 public:
-    typedef PointerAnalysis::CallSiteSet CallSiteSet;
-    typedef PointerAnalysis::CallEdgeMap CallEdgeMap;
-    typedef PointerAnalysis::FunctionSet FunctionSet;
-    typedef SVFG::SVFGEdgeSetTy SVFGEdgeSet;
-
     /// Constructor
-    explicit SVFGBuilder(bool _SVFGWithIndCall = Options::SVFGWithIndirectCall(), bool _SVFGWithPostOpts = Options::OPTSVFG())
-        : svfg(nullptr), SVFGWithIndCall(_SVFGWithIndCall), SVFGWithPostOpts(_SVFGWithPostOpts)
+    explicit SVFGBuilder(bool _SVFGWithIndCall = Options::SVFGWithIndirectCall())
+        : SVFGWithIndCall(_SVFGWithIndCall)
     {
     }
 
     /// Destructor
     virtual ~SVFGBuilder() = default;
 
-    SVFG* buildPTROnlySVFG(BVDataPTAImpl* pta);
-    SVFG* buildFullSVFG(BVDataPTAImpl* pta);
-
-    /// Get SVFG instance
-    inline SVFG* getSVFG() const
-    {
-        return svfg.get();
-    }
-
-    /// Mark feasible VF edge by removing it from set vfEdgesAtIndCallSite
-    inline void markValidVFEdge(SVFGEdgeSet& edges)
-    {
-        for(SVFGEdgeSet::iterator it = edges.begin(), eit = edges.end(); it!=eit; ++it)
-            vfEdgesAtIndCallSite.erase(*it);
-    }
-    /// Return true if this is an VF Edge pre-connected by Andersen's analysis
-    inline bool isSpuriousVFEdgeAtIndCallSite(const SVFGEdge* edge)
-    {
-        return vfEdgesAtIndCallSite.find(const_cast<SVFGEdge*>(edge))!=vfEdgesAtIndCallSite.end();
-    }
-
     /// Build Memory SSA
     virtual std::unique_ptr<MemSSA> buildMSSA(BVDataPTAImpl* pta, bool ptrOnlyMSSA);
+
+    /// Build the (pointer-only or full) SVFG on pta: memory SSA, the graph,
+    /// the indirect calls pta resolved (if built with them) and the
+    /// statistics. The memory SSA is moved to mssaOut if given, otherwise
+    /// it is released.
+    std::unique_ptr<SVFG> build(BVDataPTAImpl* pta, bool ptrOnly,
+                                std::unique_ptr<MemSSA>* mssaOut = nullptr);
 
 protected:
     /// Hook supplying the MRGenerator for the MemSSA built above. The default
@@ -89,20 +72,8 @@ protected:
     /// transfers to the MemSSA constructed in buildMSSA.
     virtual std::unique_ptr<MRGenerator> createMRGenerator(BVDataPTAImpl* pta, bool ptrOnlyMSSA);
 
-    /// Create a DDA SVFG. By default actualOut and FormalIN are removed, unless withAOFI is set true.
-    SVFG* build(BVDataPTAImpl* pta, VFG::VFGK kind);
-    /// Can be rewritten by subclasses
-    virtual void buildSVFG();
-    /// Release global SVFG
-    virtual void releaseMemory();
-
-    /// SVFG Edges connected at indirect call/ret sites
-    SVFGEdgeSet vfEdgesAtIndCallSite;
-    std::unique_ptr<SVFG> svfg;
     /// SVFG with precomputed indirect call edges
     bool SVFGWithIndCall;
-    /// Build optimised version of SVFG
-    bool SVFGWithPostOpts;
 };
 
 } // End namespace SVF

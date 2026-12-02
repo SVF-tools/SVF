@@ -30,7 +30,6 @@
 #include "WPA/TypeAnalysis.h"
 #include "Graphs/CHG.h"
 #include "Graphs/ICFGStat.h"
-#include "Graphs/VFG.h"
 #include "Util/Options.h"
 #include "Util/PTAStat.h"
 

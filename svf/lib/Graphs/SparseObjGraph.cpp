@@ -59,10 +59,9 @@ SparseObjGraph::SparseObjGraph(const SVFG& svfg, ICFG& graph,
 {
     // Step 1: collect, for each base Obj, the ICFG locations of its events.
     Map<NodeID, Set<const ICFGNode*>> eventsByBase;
-    for (auto it = svfg.begin(); it != svfg.end(); ++it)
+    for (SVFG::MemberID m = 0; m < svfg.getMemberNum(); ++m)
     {
-        const VFGNode* vfg = it->second;
-        const ICFGNode* location = vfg->getICFGNode();
+        const ICFGNode* location = svfg.getICFGNode(m);
         // Only in-function SVFG nodes participate here; global entry routes
         // are connected below.
         if (location && location->getFun())
@@ -71,40 +70,41 @@ SparseObjGraph::SparseObjGraph(const SVFG& svfg, ICFG& graph,
             // callee: C: f(&x) -> P: callee entry. Register both C and P as
             // events for x so intra-function routing stops and resumes there;
             // the interprocedural C -> P route is added here.
-            for (const VFGEdge* edge : vfg->getInEdges())
+            svfg.forEachPred(m, [&](const SVFG::Edge& call)
             {
-                if (const auto* call = SVFUtil::dyn_cast<CallIndSVFGEdge>(edge))
+                if (call.kind != SVFG::CallInd)
+                    return;
+                const ICFGNode* caller = svfg.getICFGNode(call.src);
+                if (caller)
                 {
-                    const ICFGNode* caller = call->getSrcNode()->getICFGNode();
-                    if (caller)
+                    for (NodeID obj : *call.label)
                     {
-                        for (NodeID obj : call->getPointsTo())
+                        if (!pag.isNullOrBlkObj(obj))
                         {
-                            if (!pag.isNullOrBlkObj(obj))
-                            {
-                                const NodeID base = pag.getBaseObject(obj)->getId();
-                                eventsByBase[base].insert(caller);
-                                eventsByBase[base].insert(location);
-                                addRoute(base, caller, location, nullptr);
-                            }
+                            const NodeID base = pag.getBaseObject(obj)->getId();
+                            eventsByBase[base].insert(caller);
+                            eventsByBase[base].insert(location);
+                            addRoute(base, caller, location, nullptr);
                         }
                     }
                 }
-            }
+            });
 
-            // MRSVFGNode already supplies points-to objects. Group each by
-            // base without modifying the SVFG or strong/weak update rules.
+            // Memory-region nodes already supply points-to objects. Group
+            // each by base without modifying the SVFG or strong/weak update
+            // rules.
             const ValVar* pointer = nullptr;
-            if (const auto* memory = SVFUtil::dyn_cast<MRSVFGNode>(vfg))
+            const SVFValue::GNodeK kind = svfg.getKind(m);
+            if (SVFG::isMRKind(kind))
             {
-                for (NodeID obj : memory->getPointsTo())
+                for (NodeID obj : svfg.getMRPointsTo(m))
                     if (!pag.isNullOrBlkObj(obj))
                         eventsByBase[pag.getBaseObject(obj)->getId()].insert(location);
             }
-            else if (const auto* store = SVFUtil::dyn_cast<StoreVFGNode>(vfg))
-                pointer = store->getLHSVar();
-            else if (const auto* load = SVFUtil::dyn_cast<LoadVFGNode>(vfg))
-                pointer = load->getRHSVar();
+            else if (kind == SVFValue::Store)
+                pointer = SVFUtil::cast<StoreStmt>(svfg.getStmt(m))->getLHSVar();
+            else if (kind == SVFValue::Load)
+                pointer = SVFUtil::cast<LoadStmt>(svfg.getStmt(m))->getRHSVar();
 
             // Resolve ordinary load/store targets with points-to analysis.
             // If p points to a[1], record a's base so a[0] and a[1] travel
@@ -119,38 +119,38 @@ SparseObjGraph::SparseObjGraph(const SVFG& svfg, ICFG& graph,
     }
 
     // Step 2: connect callee Obj outputs to the caller return location.
-    // For C: f(&x); R: return from the call, a RetIndSVFGEdge for x gives
+    // For C: f(&x); R: return from the call, a return edge for x gives
     // callee-output -> R, where AE can read the computed Obj value.
     for (auto it = icfg.begin(); it != icfg.end(); ++it)
     {
         if (const auto* ret = SVFUtil::dyn_cast<RetICFGNode>(it->second))
         {
-            for (const VFGNode* target : ret->getVFGNodes())
+            for (SVFG::MemberID target = svfg.groupBegin(ret->getId());
+                    target < svfg.groupEnd(ret->getId()); ++target)
             {
-                for (const VFGEdge* edge : target->getInEdges())
+                svfg.forEachPred(target, [&](const SVFG::Edge& output)
                 {
-                    if (const auto* output = SVFUtil::dyn_cast<RetIndSVFGEdge>(edge))
+                    if (output.kind != SVFG::RetInd)
+                        return;
+                    const ICFGNode* source = svfg.getICFGNode(output.src);
+                    if (source)
                     {
-                        const ICFGNode* source = output->getSrcNode()->getICFGNode();
-                        if (source)
+                        for (NodeID obj : *output.label)
                         {
-                            for (NodeID obj : output->getPointsTo())
+                            if (!pag.isNullOrBlkObj(obj))
                             {
-                                if (!pag.isNullOrBlkObj(obj))
-                                {
-                                    const NodeID base = pag.getBaseObject(obj)->getId();
-                                    returnedGroups[ret].set(base);
-                                    if (source->getFun())
-                                        returnedGroupsByCallee[ret][source->getFun()].set(base);
-                                    eventsByBase[base].insert(ret);
-                                    if (source->getFun())
-                                        eventsByBase[base].insert(source);
-                                    addRoute(base, source, ret, nullptr);
-                                }
+                                const NodeID base = pag.getBaseObject(obj)->getId();
+                                returnedGroups[ret].set(base);
+                                if (source->getFun())
+                                    returnedGroupsByCallee[ret][source->getFun()].set(base);
+                                eventsByBase[base].insert(ret);
+                                if (source->getFun())
+                                    eventsByBase[base].insert(source);
+                                addRoute(base, source, ret, nullptr);
                             }
                         }
                     }
-                }
+                });
             }
         }
     }

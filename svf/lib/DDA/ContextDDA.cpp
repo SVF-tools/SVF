@@ -151,7 +151,7 @@ bool ContextDDA::isCondCompatible(const ContextCond& cxt1, const ContextCond& cx
 /*!
  * Generate field objects for structs
  */
-CxtPtSet ContextDDA::processGepPts(const GepSVFGNode* gep, const CxtPtSet& srcPts)
+CxtPtSet ContextDDA::processGepPts(const GepStmt* gepStmt, const CxtPtSet& srcPts)
 {
     CxtPtSet tmpDstPts;
     for (CxtPtSet::iterator piter = srcPts.begin(); piter != srcPts.end(); ++piter)
@@ -162,7 +162,6 @@ CxtPtSet ContextDDA::processGepPts(const GepSVFGNode* gep, const CxtPtSet& srcPt
             tmpDstPts.set(ptd);
         else
         {
-            const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep->getSVFStmt());
             if (gepStmt->isVariantFieldGep())
             {
                 setObjFieldInsensitive(ptd.get_id());
@@ -207,19 +206,13 @@ bool ContextDDA::testIndCallReachability(CxtLocDPItem& dpm, const FunObjVar* cal
  * get callsite id from call, return 0 if it is a spurious call edge
  * translate the callsite id from pre-computed callgraph on SVFG to the one on current callgraph
  */
-CallSiteID ContextDDA::getCSIDAtCall(CxtLocDPItem&, const SVFGEdge* edge)
+CallSiteID ContextDDA::getCSIDAtCall(CxtLocDPItem&, const VFEdge& edge)
 {
 
-    CallSiteID svfg_csId = 0;
-    if (const CallDirSVFGEdge* callEdge = SVFUtil::dyn_cast<CallDirSVFGEdge>(edge))
-        svfg_csId = callEdge->getCallSiteId();
-    else
-        svfg_csId = SVFUtil::cast<CallIndSVFGEdge>(edge)->getCallSiteId();
+    const CallICFGNode* cbn = getSVFG()->getEdgeCallSite(edge);
+    const FunObjVar* callee = getSVFG()->getFun(edge.dst);
 
-    const CallICFGNode* cbn = getSVFG()->getCallSite(svfg_csId);
-    const FunObjVar* callee = edge->getDstNode()->getFun();
-
-    if(getCallGraph()->hasCallSiteID(cbn,callee))
+    if(cbn && getCallGraph()->hasCallSiteID(cbn,callee))
     {
         return getCallGraph()->getCallSiteID(cbn,callee);
     }
@@ -231,19 +224,13 @@ CallSiteID ContextDDA::getCSIDAtCall(CxtLocDPItem&, const SVFGEdge* edge)
  * get callsite id from return, return 0 if it is a spurious return edge
  * translate the callsite id from pre-computed callgraph on SVFG to the one on current callgraph
  */
-CallSiteID ContextDDA::getCSIDAtRet(CxtLocDPItem&, const SVFGEdge* edge)
+CallSiteID ContextDDA::getCSIDAtRet(CxtLocDPItem&, const VFEdge& edge)
 {
 
-    CallSiteID svfg_csId = 0;
-    if (const RetDirSVFGEdge* retEdge = SVFUtil::dyn_cast<RetDirSVFGEdge>(edge))
-        svfg_csId = retEdge->getCallSiteId();
-    else
-        svfg_csId = SVFUtil::cast<RetIndSVFGEdge>(edge)->getCallSiteId();
+    const CallICFGNode* cbn = getSVFG()->getEdgeCallSite(edge);
+    const FunObjVar* callee = getSVFG()->getFun(edge.src);
 
-    const CallICFGNode* cbn = getSVFG()->getCallSite(svfg_csId);
-    const FunObjVar* callee = edge->getSrcNode()->getFun();
-
-    if(getCallGraph()->hasCallSiteID(cbn,callee))
+    if(cbn && getCallGraph()->hasCallSiteID(cbn,callee))
     {
         return getCallGraph()->getCallSiteID(cbn,callee);
     }
@@ -253,11 +240,11 @@ CallSiteID ContextDDA::getCSIDAtRet(CxtLocDPItem&, const SVFGEdge* edge)
 
 
 /// Handle conditions during backward traversing
-bool ContextDDA::handleBKCondition(CxtLocDPItem& dpm, const SVFGEdge* edge)
+bool ContextDDA::handleBKCondition(CxtLocDPItem& dpm, const VFEdge& edge)
 {
-    _client->handleStatement(edge->getSrcNode(), dpm.getCurNodeID());
+    _client->handleStatement(edge.src, dpm.getCurNodeID());
 
-    if (edge->isCallVFGEdge())
+    if (SVFG::isCallEdge(edge.kind))
     {
         /// we don't handle context in recursions, they treated as assignments
         if(CallSiteID csId = getCSIDAtCall(dpm,edge))
@@ -274,7 +261,7 @@ bool ContextDDA::handleBKCondition(CxtLocDPItem& dpm, const SVFGEdge* edge)
                 if (dpm.matchContext(csId) == false)
                 {
                     DBOUT(DDDA,	outs() << "\t\t context not match, edge "
-                          << edge->getDstID() << " --| " << edge->getSrcID() << " \t");
+                          << edge.dst << " --| " << edge.src << " \t");
                     DBOUT(DDDA, dumpContexts(dpm.getCond()));
                     return false;
                 }
@@ -285,7 +272,7 @@ bool ContextDDA::handleBKCondition(CxtLocDPItem& dpm, const SVFGEdge* edge)
         }
     }
 
-    else if (edge->isRetVFGEdge())
+    else if (SVFG::isRetEdge(edge.kind))
     {
         /// we don't handle context in recursions, they treated as assignments
         if(CallSiteID csId = getCSIDAtRet(dpm,edge))
@@ -332,7 +319,7 @@ bool ContextDDA::handleBKCondition(CxtLocDPItem& dpm, const SVFGEdge* edge)
 /// we exclude concrete heap given the following conditions:
 /// (1) concrete calling context (not involved in recursion and not exceed the maximum context limit)
 /// (2) not inside loop
-bool ContextDDA::isHeapCondMemObj(const CxtVar& var, const StoreSVFGNode*)
+bool ContextDDA::isHeapCondMemObj(const CxtVar& var, Loc)
 {
     const BaseObjVar* obj = _pag->getBaseObject(getPtrNodeID(var));
     assert(obj && "base object is null??");
