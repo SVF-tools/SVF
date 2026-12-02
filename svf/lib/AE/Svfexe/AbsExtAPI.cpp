@@ -722,22 +722,25 @@ IntervalValue AbsExtAPI::getRangeLimitFromType(const SVFType* type)
     if (SVFUtil::isa<SVFIntegerType>(type))
     {
         u32_t bits = type->getByteSize() * 8;
+        // Being that we don't know signed-ness, we set the union of the bounds
+        // of signed and unsigned integers of b bits which are
+        // [-(2^(b-1)), 2^(b-1)-1] and [0, 2^b] thus giving [-(2^(b-1)), 2^b].
         s64_t ub = 0;
         s64_t lb = 0;
         if (bits >= 32)
         {
             ub = static_cast<s64_t>(std::numeric_limits<u32_t>::max());
-            lb = static_cast<s64_t>(-std::numeric_limits<u32_t>::min());
+            lb = static_cast<s64_t>(std::numeric_limits<s32_t>::min());
         }
         else if (bits == 16)
         {
             ub = static_cast<s64_t>(std::numeric_limits<u16_t>::max());
-            lb = static_cast<s64_t>(-std::numeric_limits<u16_t>::min());
+            lb = static_cast<s64_t>(std::numeric_limits<s16_t>::min());
         }
         else if (bits == 8)
         {
             ub = static_cast<s64_t>(std::numeric_limits<uint8_t>::max());
-            lb = static_cast<s64_t>(-std::numeric_limits<uint8_t>::min());
+            lb = static_cast<s64_t>(std::numeric_limits<sint8_t>::min());
         }
         return IntervalValue(lb, ub);
     }
