@@ -369,6 +369,8 @@ ensure_llvm() {
             local msys_mirror="https://mirror.msys2.org/mingw/clang64"
             local pkg_suffix="${MSYS2_PKG_SUFFIX}"
             pacman -U --noconfirm --needed \
+                "${msys_mirror}/mingw-w64-clang-x86_64-libc%2B%2B-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
+                "${msys_mirror}/mingw-w64-clang-x86_64-libunwind-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
                 "${msys_mirror}/mingw-w64-clang-x86_64-llvm-libs-${pkg_suffix}.pkg.tar.zst" \
                 "${msys_mirror}/mingw-w64-clang-x86_64-llvm-tools-${pkg_suffix}.pkg.tar.zst" \
                 "${msys_mirror}/mingw-w64-clang-x86_64-llvm-${pkg_suffix}.pkg.tar.zst" \
