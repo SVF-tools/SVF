@@ -41,8 +41,6 @@
 #include "SVFValues/SVFVariables.h"
 #include <queue>
 #include "MTA/ThreadAwareVFG.h"
-#include "Graphs/VFGNode.h"
-#include "Graphs/VFGEdge.h"
 
 using namespace SVF;
 

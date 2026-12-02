@@ -28,10 +28,7 @@
  */
 #include "MSSA/SVFGBuilder.h"
 #include "Graphs/CallGraph.h"
-#include "Graphs/SparseObjGraph.h"
-#include "Graphs/SVFG.h"
 #include "MSSA/MemPartition.h"
-#include "Graphs/SVFGOPT.h"
 #include "MSSA/MemSSA.h"
 #include "Graphs/PAG.h"
 #include "Util/Options.h"
@@ -41,67 +38,34 @@
 using namespace SVF;
 using namespace SVFUtil;
 
-SVFG* SVFGBuilder::buildPTROnlySVFG(BVDataPTAImpl* pta)
+std::unique_ptr<SVFG> SVFGBuilder::build(BVDataPTAImpl* pta, bool ptrOnly,
+        std::unique_ptr<MemSSA>* mssaOut)
 {
-    return this->SVFGWithPostOpts ? build(pta, VFG::PTRONLYSVFG_OPT)
-           : build(pta, VFG::PTRONLYSVFG);
-}
-
-SVFG* SVFGBuilder::buildFullSVFG(BVDataPTAImpl* pta)
-{
-    return this->SVFGWithPostOpts ? build(pta, VFG::FULLSVFG_OPT)
-           : build(pta, VFG::FULLSVFG);
-}
-
-/*!
- * Create SVFG
- */
-void SVFGBuilder::buildSVFG()
-{
-    svfg->buildSVFG();
-}
-
-/// Create DDA SVFG
-SVFG* SVFGBuilder::build(BVDataPTAImpl* pta, VFG::VFGK kind)
-{
-
-    auto mssa = buildMSSA(
-                    pta, (VFG::PTRONLYSVFG == kind || VFG::PTRONLYSVFG_OPT == kind));
-
+    std::unique_ptr<MemSSA> mssa = buildMSSA(pta, ptrOnly);
     DBOUT(DGENERAL, outs() << pasMsg("Build Sparse Value-Flow Graph \n"));
-    if (kind == VFG::FULLSVFG_OPT || kind == VFG::PTRONLYSVFG_OPT)
-        svfg = std::make_unique<SVFGOPT>(std::move(mssa), kind);
+    std::unique_ptr<SVFG> graph;
+    if (!Options::ReadSVFG().empty())
+        graph = SVFG::readFromFile(Options::ReadSVFG(), pta);
     else
-        svfg = std::unique_ptr<SVFG>(new SVFG(std::move(mssa), kind));
-    buildSVFG();
-
-    /// Update call graph using pre-analysis results
-    if (SVFGWithIndCall)
-        svfg->updateCallGraph(pta);
-
-    if (svfg->getMSSA()->getPTA()->printStat())
-        svfg->performStat();
-
-    if (Options::DumpVFG())
-        svfg->dump("svfg_final");
-
-    if ((kind == VFG::FULLSVFG || kind == VFG::FULLSVFG_OPT) &&
-            Options::DumpSparseObjGraph())
     {
-        PAG* pag = pta->getPAG();
-        SparseObjGraph routes(*svfg, *pag->getICFG(), *pta, *pag);
-        routes.dump("sparse_obj_graph");
+        graph = std::make_unique<SVFG>(*mssa, ptrOnly);
+        if (!Options::WriteSVFG().empty())
+            graph->writeToFile(Options::WriteSVFG());
     }
-
-    return svfg.get();
-}
-
-/*!
- * Release memory
- */
-void SVFGBuilder::releaseMemory()
-{
-    svfg->clearMSSA();
+    if (SVFGWithIndCall)
+    {
+        std::vector<SVFG::NewEdge> edges;
+        for (const auto& [cs, callees] : pta->getIndCallMap())
+            for (const FunObjVar* callee : callees)
+                graph->connectCallerAndCallee(cs, callee, edges);
+    }
+    if (pta->printStat())
+        graph->performStat();
+    if (Options::DumpVFG())
+        graph->dump("svfg_final");
+    if (mssaOut)
+        *mssaOut = std::move(mssa);
+    return graph;
 }
 
 /*!

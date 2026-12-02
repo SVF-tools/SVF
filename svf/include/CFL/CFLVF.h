@@ -32,22 +32,22 @@
 
 
 #include "CFL/CFLBase.h"
-#include "CFL/CFLSVFGBuilder.h"
-#include "Graphs/SVFG.h"
 #include "MemoryModel/PTATY.h"
+
+#include <memory>
 
 namespace SVF
 {
 
 class PAG;
+class SrcSnkDDA;
 
 class CFLVF : public CFLBase
 {
 
 public:
-    CFLVF(PAG* pag) : CFLBase(pag, PTATY::CFLFSCS_WPA)
-    {
-    }
+    CFLVF(PAG* pag);
+    ~CFLVF();
 
     /// Parameter Checking
     virtual void checkParameter();
@@ -62,8 +62,9 @@ public:
     void buildCFLGraph();
 
 private:
-    CFLSVFGBuilder memSSA;
-    SVFG* svfg;
+    /// The value-flow graph as SABER builds it (full, with dereference
+    /// direct edges and strong-update stores' indirect in-edges removed).
+    std::unique_ptr<SrcSnkDDA> vfg;
 };
 
 } // End namespace SVF

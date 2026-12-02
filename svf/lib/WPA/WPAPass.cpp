@@ -40,15 +40,16 @@
 #include "WPA/Andersen.h"
 #include "WPA/AndersenPWC.h"
 #include "WPA/FlowSensitive.h"
-#include "WPA/GroupFlowSensitive.h"
-#include "WPA/GroupVersionedFlowSensitive.h"
 #include "WPA/VersionedFlowSensitive.h"
 #include "WPA/TypeAnalysis.h"
 #include "WPA/Steensgaard.h"
+#include "MSSA/SVFGBuilder.h"
 
 using namespace SVF;
 
 char WPAPass::ID = 0;
+
+WPAPass::WPAPass() = default;
 
 /*!
  * Destructor
@@ -103,16 +104,10 @@ void WPAPass::runPointerAnalysis(PAG* pag, u32_t kind)
         _pta = new Steensgaard(pag);
         break;
     case PTATY::FSSPARSE_WPA:
-        if (Options::FSGroupSVFG())
-            _pta = new GroupFlowSensitive(pag);
-        else
-            _pta = new FlowSensitive(pag);
+        _pta = new FlowSensitive(pag);
         break;
     case PTATY::VFS_WPA:
-        if (Options::FSGroupSVFG())
-            _pta = new GroupVersionedFlowSensitive(pag);
-        else
-            _pta = new VersionedFlowSensitive(pag);
+        _pta = new VersionedFlowSensitive(pag);
         break;
     case PTATY::TypeCPP_WPA:
         _pta = new TypeAnalysis(pag);
@@ -128,10 +123,9 @@ void WPAPass::runPointerAnalysis(PAG* pag, u32_t kind)
     {
         SVFGBuilder memSSA(true);
         assert(SVFUtil::isa<AndersenBase>(_pta) && "supports only andersen/steensgaard for pre-computed SVFG");
-        SVFG *svfg = memSSA.buildFullSVFG((BVDataPTAImpl*)_pta);
         /// support mod-ref queries only for -ander
-        if (Options::PASelected(PTATY::AndersenWaveDiff_WPA))
-            _svfg = svfg;
+        _svfg = memSSA.build((BVDataPTAImpl*)_pta, false,
+                                      Options::PASelected(PTATY::AndersenWaveDiff_WPA) ? &_mssa : nullptr);
     }
 
     if (Options::PrintAliases())
@@ -175,7 +169,7 @@ const PointsTo& WPAPass::getPts(NodeID var)
 ModRefInfo WPAPass::getModRefInfo(const CallICFGNode* callInst)
 {
     assert(Options::PASelected(PTATY::AndersenWaveDiff_WPA) && Options::AnderSVFG() && "mod-ref query is only support with -ander and -svfg turned on");
-    return _svfg->getMSSA()->getMRGenerator()->getModRefInfo(callInst);
+    return _mssa->getMRGenerator()->getModRefInfo(callInst);
 }
 
 
@@ -185,5 +179,5 @@ ModRefInfo WPAPass::getModRefInfo(const CallICFGNode* callInst)
 ModRefInfo WPAPass::getModRefInfo(const CallICFGNode* callInst1, const CallICFGNode* callInst2)
 {
     assert(Options::PASelected(PTATY::AndersenWaveDiff_WPA) && Options::AnderSVFG() && "mod-ref query is only support with -ander and -svfg turned on");
-    return _svfg->getMSSA()->getMRGenerator()->getModRefInfo(callInst1, callInst2);
+    return _mssa->getMRGenerator()->getModRefInfo(callInst1, callInst2);
 }

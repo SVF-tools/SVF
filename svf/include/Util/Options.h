@@ -99,12 +99,7 @@ public:
     static const Option<bool> UndefAsNull;
     static const Option<bool> FirstFieldEqBase;
 
-    // SVFG optimizer (SVFGOPT.cpp)
-    static const Option<bool> ContextInsensitive;
-    static const Option<bool> KeepAOFI;
-    static const Option<std::string> SelfCycle;
-
-    // Sparse value-flow graph (VFG.cpp)
+    // Sparse value-flow graph (SVFG.cpp)
     static const Option<bool> DumpVFG;
     static const Option<bool> DumpSparseObjGraph;
 
@@ -144,8 +139,7 @@ public:
 
     // SVFG builder (SVFGBuilder.cpp)
     static const Option<bool> SVFGWithIndirectCall;
-    static Option<bool> OPTSVFG;
-    static const Option<bool> FSGroupSVFG;
+    static const Option<bool> OPTSVFG;
 
     static const Option<std::string> WriteSVFG;
     static const Option<std::string> ReadSVFG;
@@ -191,7 +185,7 @@ public:
     // SaberCondAllocator.cpp
     static const Option<bool> PrintPathCond;
 
-    // SaberSVFGBuilder.cpp
+    // SrcSnkDDA.cpp
     static const Option<bool> CollectExtRetGlobals;
 
     // SVFUtil.cpp
@@ -213,7 +207,6 @@ public:
     static const Option<std::string> ExtAPIPath;
     static const Option<bool> AnderSVFG;
     static const Option<bool> SABERFULLSVFG;
-    static const Option<bool> SaberGroupSVFG;
     static const Option<bool> PrintAliases;
     static OptionMultiple<PTATY> PASelected;
     static OptionMultiple<u32_t> AliasRule;
@@ -265,8 +258,6 @@ public:
     static const Option<bool> MTAEnableSlicing;
     /// MTA slicing: one unified slice for ILA + FSPTA (single-pass baseline), Default: false
     static const Option<bool> MTASingleStageSlicing;
-    /// MTA: thread-aware VFG as a GroupSVFG, Default: false
-    static const Option<bool> MTAGroupSVFG;
     /// if the access index of gepstmt is unknown, skip it, Default: false
     static const Option<bool> GepUnknownIdx;
     static const Option<bool> RunUncallFuncs;

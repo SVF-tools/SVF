@@ -31,7 +31,6 @@
 #include "SABER/LeakChecker.h"
 #include "SABER/FileChecker.h"
 #include "SABER/DoubleFreeChecker.h"
-#include "SABER/GroupSaber.h"
 #include "Util/CommandLine.h"
 #include "Util/Options.h"
 #include "Util/Z3Expr.h"
@@ -90,23 +89,6 @@ int main(int argc, char ** argv)
     PAGBuilder builder;
     PAG* pag = builder.build();
 
-
-    if (Options::SaberGroupSVFG())
-    {
-        std::unique_ptr<GroupSrcSnkDDA> gsaber;
-        if (Options::MemoryLeakCheck())
-            gsaber = std::make_unique<GroupLeakChecker>();
-        else if (Options::FileCheck())
-            gsaber = std::make_unique<GroupFileChecker>();
-        else if (Options::DFreeCheck())
-            gsaber = std::make_unique<GroupDoubleFreeChecker>();
-        else
-            gsaber = std::make_unique<GroupLeakChecker>();
-        gsaber->runOnModule(pag);
-        dumpBugs(gsaber->getBugReport());
-        LLVMModuleSet::releaseLLVMModuleSet();
-        return 0;
-    }
 
     std::unique_ptr<LeakChecker> saber;
 

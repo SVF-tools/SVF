@@ -31,8 +31,8 @@
 #define PATHALLOCATOR_H_
 
 #include "SVFValues/SVFValue.h"
+#include "Graphs/PAG.h"
 #include "Util/WorkList.h"
-#include "Graphs/SVFG.h"
 #include "Util/Z3Expr.h"
 
 
@@ -55,7 +55,6 @@ public:
     typedef Map<const FunObjVar*,  BasicBlockSet> FunToExitBBsMap;  ///< map a function to all its basic blocks calling program exit
     typedef Map<const SVFBasicBlock*, Condition> BBToCondMap;	///< map a basic block to its condition during control-flow guard computation
     typedef FIFOWorkList<const SVFBasicBlock*> CFWorkList;	///< worklist for control-flow guard computation
-    typedef Map<const SVFGNode*, Set<const SVFGNode*>> SVFGNodeToSVFGNodeSetMap;
 
 
     /// Constructor
@@ -177,25 +176,12 @@ public:
     {
         bbToCondMap.clear();
     }
-    /// Set current value for branch condition evaluation
-    inline void setCurEvalSVFGNode(const SVFGNode* node)
-    {
-        curEvalSVFGNode = node;
-        curEvalValue = nullptr;
-        curEvalSuccValues.clear();
-    }
-    /// Same as setCurEvalSVFGNode for value-flow graphs without SVFGNodes:
-    /// the value of the current node and the values of its successors.
+    /// Set the values for branch condition evaluation: the value of the
+    /// current SVFG node and the values of its successors.
     inline void setCurEvalValues(const SVFVar* value, Set<const SVFVar*> succValues)
     {
-        curEvalSVFGNode = nullptr;
         curEvalValue = value;
         curEvalSuccValues = std::move(succValues);
-    }
-    /// Get current value for branch condition evaluation
-    inline const SVFGNode* getCurEvalSVFGNode() const
-    {
-        return curEvalSVFGNode;
     }
     //@}
 
@@ -248,11 +234,6 @@ public:
     {
         setCondInst(condition, inst);
         negConds.set(condition.id());
-    }
-
-    SVFGNodeToSVFGNodeSetMap & getRemovedSUVFEdges()
-    {
-        return removedSUVFEdges;
     }
 
 private:
@@ -310,7 +291,6 @@ private:
 
     FunToExitBBsMap funToExitBBsMap;		///< map a function to all its basic blocks calling program exit
     BBToCondMap bbToCondMap;				///< map a basic block to its path condition starting from root
-    const SVFGNode* curEvalSVFGNode{};
     const SVFVar* curEvalValue{};            ///< see setCurEvalValues
     Set<const SVFVar*> curEvalSuccValues;
     /// Value of the current node and of its successors.
@@ -319,7 +299,6 @@ private:
     NodeBS negConds;                        ///bit vector for distinguish neg
     std::vector<Condition> conditionVec;          /// vector storing z3expression
     static u32_t totalCondNum; /// a counter for fresh condition
-    SVFGNodeToSVFGNodeSetMap removedSUVFEdges;
 
 protected:
     BBCondMap bbConds;						///< map basic block to its successors/predecessors branch conditions

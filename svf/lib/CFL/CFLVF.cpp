@@ -30,10 +30,52 @@
 #include "CFL/CFLGramGraphChecker.h"
 #include "CFL/CFLVF.h"
 #include "MemoryModel/PointerAnalysis.h"
+#include "SABER/SrcSnkDDA.h"
 #include "WPA/Andersen.h"
 
 using namespace SVF;
 using namespace SVFUtil;
+
+namespace
+{
+/// The SABER value-flow graph, without sources or sinks.
+class CFLValueFlowGraph : public SrcSnkDDA
+{
+public:
+    void initSrcs() override {}
+    void initSnks() override {}
+
+    void build(AndersenWaveDiff* pta)
+    {
+        ander = pta;
+        callgraph = pta->getCallGraph();
+        buildGraph(false);
+    }
+    u32_t nodeNum() const
+    {
+        return getNodeNum();
+    }
+    std::vector<VFCFLGraphBuilder::VFEdge> edges() const
+    {
+        std::vector<VFCFLGraphBuilder::VFEdge> out;
+        for (NodeID n = 0; n < getNodeNum(); ++n)
+            forEachSucc(n, [&](NodeID dst, SVFG::EdgeKind kind, CallSiteID csId)
+        {
+            out.push_back(VFCFLGraphBuilder::VFEdge{n, dst, kind, csId});
+        });
+        return out;
+    }
+
+protected:
+    void reportBug() override {}
+};
+} // namespace
+
+CFLVF::CFLVF(PAG* pag) : CFLBase(pag, PTATY::CFLFSCS_WPA)
+{
+}
+
+CFLVF::~CFLVF() = default;
 
 void CFLVF::buildCFLGraph()
 {
@@ -43,8 +85,10 @@ void CFLVF::buildCFLGraph()
     {
         PointerAnalysis::initialize();
         AndersenWaveDiff* ander = AndersenWaveDiff::createAndersenWaveDiff(pag);
-        svfg =  memSSA.buildFullSVFG(ander);
-        graph = cflGraphBuilder.buildBigraph(svfg, grammarBase->getStartKind(), grammarBase);
+        auto g = std::make_unique<CFLValueFlowGraph>();
+        g->build(ander);
+        graph = cflGraphBuilder.buildBigraph(g->nodeNum(), g->edges(), grammarBase->getStartKind(), grammarBase);
+        vfg = std::move(g);
     }
     else
         graph = cflGraphBuilder.build(Options::CFLGraph(), grammarBase);

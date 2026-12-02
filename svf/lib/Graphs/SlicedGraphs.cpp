@@ -27,7 +27,6 @@
  */
 
 #include "Graphs/SlicedGraphs.h"
-#include "Graphs/SVFGNode.h"
 #include "Graphs/GraphPrinter.h"
 #include "Graphs/DOTGraphTraits.h"
 #include "Util/SVFUtil.h"
@@ -193,72 +192,6 @@ struct DOTGraphTraits<const SlicedPAGView*> : public DefaultDOTGraphTraits
         return "color=black";
     }
 };
-
-//===----------------------------------------------------------------------===//
-// DOTGraphTraits for the sliced SVFG view.
-//===----------------------------------------------------------------------===//
-template <>
-struct DOTGraphTraits<const SlicedSVFGView*> : public DefaultDOTGraphTraits
-{
-    DOTGraphTraits(bool isSimple = false) : DefaultDOTGraphTraits(isSimple)
-    {
-    }
-
-    static std::string getGraphName(const SlicedSVFGView*)
-    {
-        return "SlicedSVFG";
-    }
-
-    static const void* getNodeIdentifier(SlicedSVFGNodeRef n)
-    {
-        return n.raw;
-    }
-
-    std::string getNodeLabel(SlicedSVFGNodeRef n, const SlicedSVFGView*)
-    {
-        return n.raw != nullptr ? n.raw->toString() : "";
-    }
-
-    static std::string getNodeAttributes(SlicedSVFGNodeRef n, const SlicedSVFGView*)
-    {
-        if (SVFUtil::isa<StoreSVFGNode>(n.raw))
-            return "shape=record,color=red";
-        if (SVFUtil::isa<LoadSVFGNode>(n.raw))
-            return "shape=record,color=blue";
-        return "shape=record,color=black";
-    }
-
-    template <class EdgeIter>
-    static std::string getEdgeAttributes(SlicedSVFGNodeRef, EdgeIter EI, const SlicedSVFGView*)
-    {
-        const SVFGEdge* e = EI.currentEdge().underlying;
-        if (e != nullptr && SVFUtil::isa<IndirectSVFGEdge>(e))
-            return "style=dashed";
-        return "style=solid";
-    }
-};
-
-//===----------------------------------------------------------------------===//
-// SlicedSVFGView
-//===----------------------------------------------------------------------===//
-
-bool SlicedSVFGView::isKeptNode(const SVFGNode* n) const
-{
-    if (n == nullptr)
-        return false;
-    return retainedNodeIds.test(n->getId());
-}
-
-size_t SlicedSVFGView::getKeptNodeCount() const
-{
-    return retainedNodeIds.count();
-}
-
-void SlicedSVFGView::dump(const std::string& filename) const
-{
-    assert(svfg != nullptr && "SlicedSVFGView: bind the SVFG before dumping");
-    GraphPrinter::WriteGraphToFile(SVFUtil::outs(), filename, this);
-}
 
 //===----------------------------------------------------------------------===//
 // SlicedICFGView

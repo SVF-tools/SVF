@@ -68,7 +68,6 @@ class ICFGNode;
 // Forward declarations for the SlicedMTA slicing pipeline (see SlicedMTA impl).
 class SVFG;
 class FlowSensitive;
-class SlicedSVFGView;
 class ThreadAwareVFG;
 class BVDataPTAImpl;
 class MultiStageSlicer;
@@ -298,7 +297,7 @@ private:
     // race pre-analysis, the thread-aware VFG_pre, and the main FSMPTA.
     AndersenWaveDiff* preAndersen = nullptr;
     ThreadCallGraph* threadCallGraph = nullptr;
-    /// The thread-aware VFG_pre (an SVFG, or a GroupSVFG with -mta-group-svfg).
+    /// The thread-aware VFG_pre.
     std::unique_ptr<ThreadAwareVFG> preVFG;
     std::unique_ptr<MultiStageSlicer> multiStageSlicer;
     NodeBS preCandidateSolveNodeIds;

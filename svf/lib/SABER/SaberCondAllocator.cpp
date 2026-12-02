@@ -31,7 +31,6 @@
 #include "Util/Options.h"
 #include "SABER/SaberCondAllocator.h"
 #include "Util/DPItem.h"
-#include "Graphs/SVFG.h"
 #include <climits>
 #include <cmath>
 #include "SVFValues/SVFStatements.h"
@@ -155,7 +154,7 @@ SaberCondAllocator::Condition SaberCondAllocator::getBranchCond(const SVFBasicBl
 
 SaberCondAllocator::Condition SaberCondAllocator::getEvalBrCond(const SVFBasicBlock* bb, const SVFBasicBlock* succ)
 {
-    if ((getCurEvalSVFGNode() && getCurEvalSVFGNode()->getValue()) || curEvalValue)
+    if (curEvalValue)
         return evaluateBranchCond(bb, succ);
     else
         return getBranchCond(bb, succ);
@@ -397,17 +396,8 @@ bool SaberCondAllocator::isTestNotNullExpr(const ICFGNode* test) const
  */
 void SaberCondAllocator::collectCurEvalValues(Set<const SVFVar*>& vals) const
 {
-    if (const SVFGNode* node = getCurEvalSVFGNode())
-    {
-        vals.insert(node->getValue());
-        for (const auto &it: node->getOutEdges())
-            vals.insert(it->getDstNode()->getValue());
-    }
-    else
-    {
-        vals.insert(curEvalValue);
-        vals.insert(curEvalSuccValues.begin(), curEvalSuccValues.end());
-    }
+    vals.insert(curEvalValue);
+    vals.insert(curEvalSuccValues.begin(), curEvalSuccValues.end());
 }
 
 bool SaberCondAllocator::isTestContainsNullAndTheValue(const CmpStmt *cmp) const

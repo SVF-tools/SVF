@@ -35,8 +35,6 @@
 #include "MTA/LockAnalysis.h"
 #include "MTA/MTAStat.h"
 #include "MTA/MTASVFGBuilder.h"
-#include "MTA/FSMPTA.h"
-#include "MTA/GroupThreadAwareVFG.h"
 #include "MTA/ThreadAwareVFG.h"
 #include "MTA/MTASlicer.h"
 #include "WPA/Andersen.h"
@@ -611,12 +609,8 @@ void SlicedMTA::buildPreAnalysisSVFG()
     }
     // The Pre-TVF overlay is sliced, never solved: omit its interference-edge
     // labels. Main-TVF labels are added after the pre overlay is removed.
-    if (Options::MTAGroupSVFG())
-        preVFG = std::make_unique<GroupThreadAwareVFG>(
-                     preAndersen, mhp.get(), lockAnalysis.get());
-    else
-        preVFG = std::make_unique<SVFGThreadAwareVFG>(
-                     preAndersen, mhp.get(), lockAnalysis.get());
+    preVFG = std::make_unique<ThreadAwareVFG>(
+                 preAndersen, mhp.get(), lockAnalysis.get());
     if (isMTAStatEnabled())
         SVFUtil::outs() << "[BaseSVFG] built once: " << preVFG->getNodeNum()
                         << " nodes; [Pre-TVF] "
@@ -1042,7 +1036,7 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
 
     // Step 5: solve the exact final slice on the stable base SVFG plus Main-TVF.
     SVFUtil::outs() << "[Main FSMPTA] Reusing BaseSVFG; Main-TVF comes from the sliced main ILA\n";
-    if (!FSMPTA<const SlicedSVFGView*>::supportsCurrentConfiguration())
+    if (Options::ClusterAnder() || Options::ClusterFs() || Options::PlainMappingFs())
     {
         SVFUtil::errs() << "[ERROR] Unsupported FSMPTA mapping/clustering configuration\n";
         return false;

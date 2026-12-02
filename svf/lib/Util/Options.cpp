@@ -182,27 +182,7 @@ const Option<bool> Options::FirstFieldEqBase(
 );
 
 
-// SVFG optimizer (SVFGOPT.cpp)
-const Option<bool> Options::ContextInsensitive(
-    "ci-svfg",
-    "Reduce SVFG into a context-insensitive one",
-    false
-);
-
-const Option<bool> Options::KeepAOFI(
-    "keep-aofi",
-    "Keep formal-in and actual-out parameters",
-    false
-);
-
-const Option<std::string> Options::SelfCycle(
-    "keep-self-cycle",
-    "How to handle self cycle edges: all, context, none",
-    ""
-);
-
-
-// Sparse value-flow graph (VFG.cpp)
+// Sparse value-flow graph (SVFG.cpp)
 const Option<bool> Options::DumpVFG(
     "dump-vfg",
     "Dump dot graph of VFG",
@@ -444,15 +424,9 @@ const Option<bool> Options::SVFGWithIndirectCall(
     false
 );
 
-Option<bool> Options::OPTSVFG(
+const Option<bool> Options::OPTSVFG(
     "opt-svfg",
-    "Optimize SVFG to eliminate formal-in and actual-out",
-    false
-);
-
-const Option<bool> Options::FSGroupSVFG(
-    "fs-group-svfg",
-    "Run -fspta / -vfspta on a GroupSVFG (SVFG grouped by ICFG node) instead of an SVFG",
+    "No effect: accepted for compatibility (the SVFG has no optimised form)",
     false
 );
 
@@ -597,7 +571,7 @@ const Option<bool> Options::PrintPathCond(
 );
 
 
-// SaberSVFGBuilder.cpp
+// SrcSnkDDA.cpp
 const Option<bool> Options::CollectExtRetGlobals(
     "saber-collect-extret-globals",
     "Don't include pointers returned by external function during collecting globals",
@@ -679,12 +653,6 @@ const Option<bool> Options::AnderSVFG(
 const Option<bool> Options::SABERFULLSVFG(
     "saber-full-svfg",
     "When using SABER for bug detection pass, enable full svfg on top of the pointer-only one",
-    false
-);
-
-const Option<bool> Options::SaberGroupSVFG(
-    "saber-group-svfg",
-    "Run SABER on a GroupSVFG (SVFG grouped by ICFG node) instead of an SVFG",
     false
 );
 
@@ -865,8 +833,6 @@ const Option<bool> Options::MTAEnableSlicing(
     "mta-enable-slicing", "MTA slicing: slice before the FSAM main analysis (false = whole-program baseline)", true);
 const Option<bool> Options::MTASingleStageSlicing(
     "mta-slicing-single", "MTA slicing: use one unified slice for both ILA and FSPTA (single-pass baseline)", false);
-const Option<bool> Options::MTAGroupSVFG(
-    "mta-group-svfg", "MTA: build the thread-aware value-flow graph as a GroupSVFG (members grouped per ICFG node) instead of an SVFG", false);
 const Option<bool> Options::GepUnknownIdx(
     "gep-unknown-idx","Skip Gep Unknown Index",false);
 const Option<bool> Options::RunUncallFuncs(

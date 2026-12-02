@@ -476,88 +476,53 @@ void AliasCFLGraphBuilder::addBiGepCFLEdge(CFLGraph *cflGraph,  ConstraintNode* 
     return;
 }
 
-CFLGraph* VFCFLGraphBuilder::buildBigraph(SVFG *graph, Kind startKind, GrammarBase *grammar)
+CFLGraph* VFCFLGraphBuilder::buildBigraph(u32_t nodeNum, const std::vector<VFEdge>& edges, Kind startKind, GrammarBase *grammar)
 {
     cflGraph = new CFLGraph(startKind);
 
     buildlabelToKindMap(grammar);
-    for(auto it = graph->begin(); it!= graph->end(); it++)
+    for (NodeID id = 0; id < nodeNum; id++)
+        cflGraph->addCFLNode(id, new CFLNode(id));
+    for (const VFEdge& edge : edges)
     {
-        CFLNode* node = new CFLNode((*it).first);
-        cflGraph->addCFLNode((*it).first, node);
-    }
-    for(auto it = graph->begin(); it!= graph->end(); it++)
-    {
-        VFGNode* node = (*it).second;
-        for(VFGEdge* edge : node->getOutEdges())
+        CFLNode* src = cflGraph->getGNode(edge.src);
+        CFLNode* dst = cflGraph->getGNode(edge.dst);
+        CFGrammar::Kind edgeLabel;
+        switch (edge.kind)
         {
-            CFGrammar::Kind edgeLabel;
-            // Get 'a' edge : IntraDirectVF || IntraIndirectVF
-            if (edge->getEdgeKind() == VFGEdge::IntraDirectVF || edge->getEdgeKind() == VFGEdge::IntraIndirectVF || edge->getEdgeKind() == VFGEdge::TheadMHPIndirectVF )
-            {
-                edgeLabel = 0;
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getSrcID()), cflGraph->getGNode(edge->getDstID()), edgeLabel);
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getSrcID()), cflGraph->getGNode(edge->getDstID()), edgeLabel);
-                std::string label = kindToLabelMap[edge->getEdgeKind()];
-                label.append("bar");
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getDstID()), cflGraph->getGNode(edge->getSrcID()), labelToKindMap[label]);
-            }
-            // Get 'call' edge : CallDirVF || CallIndVF
-            else if ( edge->getEdgeKind() == VFGEdge::CallDirVF )
-            {
-                edgeLabel = 1;
-                CallDirSVFGEdge *attributedEdge = SVFUtil::dyn_cast<CallDirSVFGEdge>(edge);
-                CFGrammar::Attribute attr =  attributedEdge->getCallSiteId();
-                addAttribute(edgeLabel, attr);
-                edgeLabel = CFGrammar::getAttributedKind(attr, edgeLabel);
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getSrcID()), cflGraph->getGNode(edge->getDstID()), edgeLabel);
-                std::string label = kindToLabelMap[edgeLabel];
-                label.append("bar");   // for example Gep_i should be Gepbar_i, not Gep_ibar
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getDstID()), cflGraph->getGNode(edge->getSrcID()), CFGrammar::getAttributedKind(attr, labelToKindMap[label]));
-                addAttribute(labelToKindMap[label], attr);
-            }
-            // Get 'call' edge : CallIndVF
-            else if ( edge->getEdgeKind() == VFGEdge::CallIndVF )
-            {
-                edgeLabel = 1;
-                CallIndSVFGEdge *attributedEdge = SVFUtil::dyn_cast<CallIndSVFGEdge>(edge);
-                CFGrammar::Attribute attr =  attributedEdge->getCallSiteId();
-                addAttribute(edgeLabel, attr);
-                edgeLabel = CFGrammar::getAttributedKind(attr, edgeLabel);
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getSrcID()), cflGraph->getGNode(edge->getDstID()), edgeLabel);
-                std::string label = kindToLabelMap[edgeLabel];
-                label.append("bar");   // for example Gep_i should be Gepbar_i, not Gep_ibar
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getDstID()), cflGraph->getGNode(edge->getSrcID()), CFGrammar::getAttributedKind(attr, labelToKindMap[label]));
-                addAttribute(labelToKindMap[label], attr);
-            }
-            // Get 'ret' edge : RetDirVF
-            else if ( edge->getEdgeKind() == VFGEdge::RetDirVF )
-            {
-                edgeLabel = 2;
-                RetDirSVFGEdge *attributedEdge = SVFUtil::dyn_cast<RetDirSVFGEdge>(edge);
-                CFGrammar::Attribute attr =  attributedEdge->getCallSiteId();
-                addAttribute(edgeLabel, attr);
-                edgeLabel = CFGrammar::getAttributedKind(attr, edgeLabel);
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getSrcID()), cflGraph->getGNode(edge->getDstID()), edgeLabel);
-                std::string label = kindToLabelMap[edgeLabel];
-                label.append("bar");   // for example Gep_i should be Gepbar_i, not Gep_ibar
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getDstID()), cflGraph->getGNode(edge->getSrcID()), CFGrammar::getAttributedKind(attr, labelToKindMap[label]));
-                addAttribute(labelToKindMap[label], attr);
-            }
-            // Get 'ret' edge : RetIndVF
-            else if ( edge->getEdgeKind() == VFGEdge::RetIndVF )
-            {
-                edgeLabel = 2;
-                RetIndSVFGEdge *attributedEdge = SVFUtil::dyn_cast<RetIndSVFGEdge>(edge);
-                CFGrammar::Attribute attr =  attributedEdge->getCallSiteId();
-                addAttribute(edgeLabel, attr);
-                edgeLabel = CFGrammar::getAttributedKind(attr, edgeLabel);
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getSrcID()), cflGraph->getGNode(edge->getDstID()), edgeLabel);
-                std::string label = kindToLabelMap[edgeLabel];
-                label.append("bar");   // for example Gep_i should be Gepbar_i, not Gep_ibar
-                cflGraph->addCFLEdge(cflGraph->getGNode(edge->getDstID()), cflGraph->getGNode(edge->getSrcID()), CFGrammar::getAttributedKind(attr, labelToKindMap[label]));
-                addAttribute(labelToKindMap[label], attr);
-            }
+        // Get 'a' edge : IntraDirectVF || IntraIndirectVF || TheadMHPIndirectVF
+        case SVFG::IntraDir:
+        case SVFG::IntraInd:
+        case SVFG::MHPInd:
+        {
+            edgeLabel = 0;
+            cflGraph->addCFLEdge(src, dst, edgeLabel);
+            cflGraph->addCFLEdge(src, dst, edgeLabel);
+            // The reverse label is looked up by the value-flow edge kind
+            // (IntraDirectVF = 0, IntraIndirectVF = 1, TheadMHPIndirectVF = 6).
+            const Kind vfKind = edge.kind == SVFG::IntraDir ? 0 : edge.kind == SVFG::IntraInd ? 1 : 6;
+            std::string label = kindToLabelMap[vfKind];
+            label.append("bar");
+            cflGraph->addCFLEdge(dst, src, labelToKindMap[label]);
+            break;
+        }
+        // Get 'call' edge : CallDirVF || CallIndVF, 'ret' edge : RetDirVF || RetIndVF
+        case SVFG::CallDir:
+        case SVFG::CallInd:
+        case SVFG::RetDir:
+        case SVFG::RetInd:
+        {
+            edgeLabel = SVFG::isCallEdge(edge.kind) ? 1 : 2;
+            CFGrammar::Attribute attr = edge.csId;
+            addAttribute(edgeLabel, attr);
+            edgeLabel = CFGrammar::getAttributedKind(attr, edgeLabel);
+            cflGraph->addCFLEdge(src, dst, edgeLabel);
+            std::string label = kindToLabelMap[edgeLabel];
+            label.append("bar");   // for example Gep_i should be Gepbar_i, not Gep_ibar
+            cflGraph->addCFLEdge(dst, src, CFGrammar::getAttributedKind(attr, labelToKindMap[label]));
+            addAttribute(labelToKindMap[label], attr);
+            break;
+        }
         }
     }
     return cflGraph;
