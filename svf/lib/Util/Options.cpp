@@ -450,6 +450,12 @@ Option<bool> Options::OPTSVFG(
     false
 );
 
+const Option<bool> Options::FSGroupSVFG(
+    "fs-group-svfg",
+    "Run -fspta / -vfspta on a GroupSVFG (SVFG grouped by ICFG node) instead of an SVFG",
+    false
+);
+
 const Option<std::string> Options::WriteSVFG(
     "write-svfg",
     "Write SVFG's analysis results to a file",
@@ -676,6 +682,12 @@ const Option<bool> Options::SABERFULLSVFG(
     false
 );
 
+const Option<bool> Options::SaberGroupSVFG(
+    "saber-group-svfg",
+    "Run SABER on a GroupSVFG (SVFG grouped by ICFG node) instead of an SVFG",
+    false
+);
+
 const Option<bool> Options::PrintAliases(
     "print-aliases",
     "Print results for all pair aliases",
@@ -853,6 +865,8 @@ const Option<bool> Options::MTAEnableSlicing(
     "mta-enable-slicing", "MTA slicing: slice before the FSAM main analysis (false = whole-program baseline)", true);
 const Option<bool> Options::MTASingleStageSlicing(
     "mta-slicing-single", "MTA slicing: use one unified slice for both ILA and FSPTA (single-pass baseline)", false);
+const Option<bool> Options::MTAGroupSVFG(
+    "mta-group-svfg", "MTA: build the thread-aware value-flow graph as a GroupSVFG (members grouped per ICFG node) instead of an SVFG", false);
 const Option<bool> Options::GepUnknownIdx(
     "gep-unknown-idx","Skip Gep Unknown Index",false);
 const Option<bool> Options::RunUncallFuncs(

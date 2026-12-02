@@ -181,6 +181,16 @@ public:
     inline void setCurEvalSVFGNode(const SVFGNode* node)
     {
         curEvalSVFGNode = node;
+        curEvalValue = nullptr;
+        curEvalSuccValues.clear();
+    }
+    /// Same as setCurEvalSVFGNode for value-flow graphs without SVFGNodes:
+    /// the value of the current node and the values of its successors.
+    inline void setCurEvalValues(const SVFVar* value, Set<const SVFVar*> succValues)
+    {
+        curEvalSVFGNode = nullptr;
+        curEvalValue = value;
+        curEvalSuccValues = std::move(succValues);
     }
     /// Get current value for branch condition evaluation
     inline const SVFGNode* getCurEvalSVFGNode() const
@@ -300,7 +310,11 @@ private:
 
     FunToExitBBsMap funToExitBBsMap;		///< map a function to all its basic blocks calling program exit
     BBToCondMap bbToCondMap;				///< map a basic block to its path condition starting from root
-    const SVFGNode* curEvalSVFGNode{};			///< current llvm value to evaluate branch condition when computing guards
+    const SVFGNode* curEvalSVFGNode{};
+    const SVFVar* curEvalValue{};            ///< see setCurEvalValues
+    Set<const SVFVar*> curEvalSuccValues;
+    /// Value of the current node and of its successors.
+    void collectCurEvalValues(Set<const SVFVar*>& vals) const;			///< current llvm value to evaluate branch condition when computing guards
     IndexToTermInstMap idToTermInstMap;     ///key: z3 expression id, value: instruction
     NodeBS negConds;                        ///bit vector for distinguish neg
     std::vector<Condition> conditionVec;          /// vector storing z3expression

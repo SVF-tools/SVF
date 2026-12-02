@@ -31,13 +31,52 @@
 #include "SABER/LeakChecker.h"
 #include "SABER/FileChecker.h"
 #include "SABER/DoubleFreeChecker.h"
+#include "SABER/GroupSaber.h"
 #include "Util/CommandLine.h"
 #include "Util/Options.h"
 #include "Util/Z3Expr.h"
 
 
+#include <algorithm>
+#include <fstream>
+
 using namespace llvm;
 using namespace SVF;
+
+static const Option<std::string> DumpBugs(
+    "saber-dump-bugs", "Write the reported bugs to this file, one sorted line per bug", "");
+
+/// One line per bug (type, then each event's description and location, the
+/// events sorted), sorted, so that reports can be compared across runs and
+/// graphs: the order of branch events follows condition variable numbering.
+static void dumpBugs(const SVFBugReport& report)
+{
+    if (DumpBugs().empty())
+        return;
+    std::vector<std::string> lines;
+    for (const GenericBug* bug : report.getBugSet())
+    {
+        std::vector<std::string> events;
+        for (const SVFBugEvent& e : bug->getEventStack())
+        {
+            std::string loc = e.getEventLoc();
+            // Without debug information the location is empty: name the event's
+            // ICFG node and function instead.
+            if (loc.empty() || loc == "CallICFGNode: ")
+                loc += "[" + e.getFuncName() + "]";
+            events.push_back(e.getEventDescription() + " @ " + loc);
+        }
+        std::sort(events.begin(), events.end());
+        std::string line = GenericBug::BugType2Str.at(bug->getBugType());
+        for (const std::string& e : events)
+            line += " | " + e;
+        lines.push_back(line);
+    }
+    std::sort(lines.begin(), lines.end());
+    std::ofstream out(DumpBugs());
+    for (const std::string& l : lines)
+        out << l << "\n";
+}
 
 int main(int argc, char ** argv)
 {
@@ -52,6 +91,23 @@ int main(int argc, char ** argv)
     PAG* pag = builder.build();
 
 
+    if (Options::SaberGroupSVFG())
+    {
+        std::unique_ptr<GroupSrcSnkDDA> gsaber;
+        if (Options::MemoryLeakCheck())
+            gsaber = std::make_unique<GroupLeakChecker>();
+        else if (Options::FileCheck())
+            gsaber = std::make_unique<GroupFileChecker>();
+        else if (Options::DFreeCheck())
+            gsaber = std::make_unique<GroupDoubleFreeChecker>();
+        else
+            gsaber = std::make_unique<GroupLeakChecker>();
+        gsaber->runOnModule(pag);
+        dumpBugs(gsaber->getBugReport());
+        LLVMModuleSet::releaseLLVMModuleSet();
+        return 0;
+    }
+
     std::unique_ptr<LeakChecker> saber;
 
     if(Options::MemoryLeakCheck())
@@ -64,6 +120,7 @@ int main(int argc, char ** argv)
         saber = std::make_unique<LeakChecker>();  // if no checker is specified, we use leak checker as the default one.
 
     saber->runOnModule(pag);
+    dumpBugs(saber->getBugReport());
     LLVMModuleSet::releaseLLVMModuleSet();
 
 

@@ -40,7 +40,7 @@
 #include "SVFValues/SVFStatements.h"
 #include "SVFValues/SVFVariables.h"
 #include <queue>
-#include "Graphs/SVFG.h"
+#include "MTA/ThreadAwareVFG.h"
 #include "Graphs/VFGNode.h"
 #include "Graphs/VFGEdge.h"
 
@@ -298,8 +298,8 @@ void SlicedTCT::getKeptJoinSites(std::vector<const ICFGNode*>& out) const
 //===----------------------------------------------------------------------===//
 
 MTASlicerBase::MTASlicerBase(PAG* pag, AndersenBase* pta, MHP* mhp,
-                             LockAnalysis* lockAnalysis, SVFG* svfg)
-    : pag(pag), pta(pta), mhp(mhp), lockAnalysis(lockAnalysis), svfg(svfg)
+                             LockAnalysis* lockAnalysis, ThreadAwareVFG* vfg)
+    : pag(pag), pta(pta), mhp(mhp), lockAnalysis(lockAnalysis), vfg(vfg)
 {
     callGraph = pta->getCallGraph();
 }
@@ -398,79 +398,24 @@ OrderedSet<const CallICFGNode*> MTASlicerBase::getDependentThreadCreate(
     return forkSites;
 }
 
-// Data-dependence slice over the thread-aware SVFG (VFG_pre), at SVFG-node
-// granularity: the value-flow nodes reachable backward from the seeds. The
-// value-flow edges already capture direct (top-level), indirect (address-taken
-// / MemSSA), and thread-aware (interference) data dependence.
-OrderedSet<const SVFGNode*> MTASlicerBase::computeDataDependenceSVFGNodes(
-    const OrderedSet<const SVFStmt*>& seeds, SVFG* svfg)
+// Data-dependence slice over the thread-aware VFG_pre, at value-flow node
+// granularity: the nodes reachable backward from the seeds. The value-flow
+// edges already capture direct (top-level), indirect (address-taken / MemSSA),
+// and thread-aware (interference) data dependence.
+NodeBS MTASlicerBase::computeDataDependenceVFGNodes(
+    const OrderedSet<const SVFStmt*>& seeds, ThreadAwareVFG* vfg)
 {
-
-    assert(svfg != nullptr && "data-dependence slice requires the thread-aware VFG_pre");
-
-    OrderedSet<const SVFGNode*> visited;
-    std::deque<const SVFGNode*> worklist;
-
-    // Seed from the value-flow nodes of the given (e.g. race target) statements.
-    // VFG_pre is a pointer-only SVFG, so a load/store of a NON-pointer value (the
-    // usual case -- a race on an int/float field) has no statement node. For those
-    // we must still preserve the points-to of the dereferenced address pointer, or
-    // the sliced flow-sensitive solve sees an empty slice for it, computes empty
-    // points-to, and drops the race (a soundness bug). So additionally seed from the
-    // definition of each load/store's address pointer (always a pointer, hence
-    // always in the pointer-only SVFG); its backward closure keeps the pointer's
-    // def chain regardless of the value type.
-    for (const SVFStmt* stmt : seeds)
-    {
-        if (svfg->hasStmtVFGNode(stmt))
-            enqueueSVFGNode(svfg->getStmtVFGNode(stmt), visited, worklist);
-
-        NodeID addrPtr = 0;
-        if (const LoadStmt* load = SVFUtil::dyn_cast<LoadStmt>(stmt))
-            addrPtr = load->getRHSVarID();
-        else if (const StoreStmt* store = SVFUtil::dyn_cast<StoreStmt>(stmt))
-            addrPtr = store->getLHSVarID();
-        if (addrPtr != 0)
-        {
-            // getDefSVFGNode takes a ValVar (the address pointer is a top-level
-            // value variable).
-            const ValVar* ptrNode = SVFUtil::dyn_cast<ValVar>(pag->getGNode(addrPtr));
-            if (ptrNode != nullptr && svfg->hasDefSVFGNode(ptrNode))
-                enqueueSVFGNode(svfg->getDefSVFGNode(ptrNode), visited, worklist);
-        }
-    }
-
-    // Backward over every value-flow edge.
-    while (!worklist.empty())
-    {
-        const SVFGNode* node = worklist.front();
-        worklist.pop_front();
-        for (const VFGEdge* edge : node->getInEdges())
-            enqueueSVFGNode(edge->getSrcNode(), visited, worklist);
-    }
-
-    return visited;
-}
-
-void MTASlicerBase::enqueueSVFGNode(
-    const SVFGNode* node, OrderedSet<const SVFGNode*>& visited,
-    std::deque<const SVFGNode*>& worklist)
-{
-    if (node != nullptr && visited.insert(node).second)
-        worklist.push_back(node);
+    assert(vfg != nullptr && "data-dependence slice requires the thread-aware VFG_pre");
+    return vfg->dataDependence(seeds);
 }
 
 // Project retained VFG nodes (plus the seeds) onto their ICFG nodes.
-OrderedSet<const ICFGNode*> MTASlicerBase::svfgNodesToICFGNodes(
-    const OrderedSet<const SVFGNode*>& nodes,
-    const OrderedSet<const SVFStmt*>& seeds)
+OrderedSet<const ICFGNode*> MTASlicerBase::vfgNodesToICFGNodes(
+    const NodeBS& nodes, const OrderedSet<const SVFStmt*>& seeds)
 {
     OrderedSet<const ICFGNode*> result;
-    for (const SVFGNode* node : nodes)
-        if (const StmtVFGNode* statementNode =
-                    SVFUtil::dyn_cast<StmtVFGNode>(node))
-            if (statementNode->getICFGNode() != nullptr)
-                result.insert(statementNode->getICFGNode());
+    if (vfg != nullptr)
+        vfg->collectStmtICFGNodes(nodes, result);
     for (const SVFStmt* stmt : seeds)
         if (stmt != nullptr && stmt->getICFGNode() != nullptr)
             result.insert(stmt->getICFGNode());
@@ -791,8 +736,8 @@ OrderedSet<const ICFGNode*> MTASlicerBase::expandCallDependence(
 //===----------------------------------------------------------------------===//
 
 MultiStageSlicer::MultiStageSlicer(PAG* pag, AndersenBase* pta, MHP* mhp,
-                                   LockAnalysis* lockAnalysis, SVFG* svfg)
-    : MTASlicerBase(pag, pta, mhp, lockAnalysis, svfg)
+                                   LockAnalysis* lockAnalysis, ThreadAwareVFG* vfg)
+    : MTASlicerBase(pag, pta, mhp, lockAnalysis, vfg)
 {
 }
 
@@ -859,10 +804,10 @@ void MultiStageSlicer::computePreCandidateSlice(
     const OrderedSet<const SVFStmt*>& vulnerableStatements)
 {
     preCandidateSlice = ValueFlowSlice{};
-    preCandidateSlice.svfgNodes =
-        computeDataDependenceSVFGNodes(vulnerableStatements, svfg);
+    preCandidateSlice.vfgNodes =
+        computeDataDependenceVFGNodes(vulnerableStatements, vfg);
     preCandidateSlice.icfgNodes =
-        svfgNodesToICFGNodes(preCandidateSlice.svfgNodes, vulnerableStatements);
+        vfgNodesToICFGNodes(preCandidateSlice.vfgNodes, vulnerableStatements);
     preCandidateComputed = true;
 }
 
@@ -875,13 +820,13 @@ const ValueFlowSlice& MultiStageSlicer::getPreCandidateSlice() const
 // Final FSPTA data-dependence slice over the refined main value-flow graph.
 ValueFlowSlice MultiStageSlicer::runPTASlicing(
     const OrderedSet<const SVFStmt*>& vulnerableStatements,
-    SVFG* refinedMainVFG)
+    ThreadAwareVFG* refinedMainVFG)
 {
     ValueFlowSlice result;
-    result.svfgNodes =
-        computeDataDependenceSVFGNodes(vulnerableStatements, refinedMainVFG);
+    result.vfgNodes =
+        computeDataDependenceVFGNodes(vulnerableStatements, refinedMainVFG);
     result.icfgNodes =
-        svfgNodesToICFGNodes(result.svfgNodes, vulnerableStatements);
+        vfgNodesToICFGNodes(result.vfgNodes, vulnerableStatements);
     return result;
 }
 
@@ -890,8 +835,8 @@ ValueFlowSlice MultiStageSlicer::runPTASlicing(
 //===----------------------------------------------------------------------===//
 
 SingleSlicer::SingleSlicer(PAG* pag, AndersenBase* pta, MHP* mhp,
-                           LockAnalysis* lockAnalysis, SVFG* svfg)
-    : MTASlicerBase(pag, pta, mhp, lockAnalysis, svfg)
+                           LockAnalysis* lockAnalysis, ThreadAwareVFG* vfg)
+    : MTASlicerBase(pag, pta, mhp, lockAnalysis, vfg)
 {
 }
 
@@ -908,7 +853,7 @@ ValueFlowSlice SingleSlicer::runSlicing(
             sourceNodes.insert(stmt->getICFGNode());
 
     OrderedSet<const ICFGNode*> currentNodes = sourceNodes;
-    OrderedSet<const SVFGNode*> dataSliceNodes;
+    NodeBS dataSliceNodes;
 
     // Step 3: Close over data dependence (the thread-aware VFG_pre value flow --
     // direct + indirect + interference, the same model the FSPTA stage uses) and call
@@ -929,9 +874,9 @@ ValueFlowSlice SingleSlicer::runSlicing(
         }
 
         dataSliceNodes =
-            computeDataDependenceSVFGNodes(currentStatements, svfg);
+            computeDataDependenceVFGNodes(currentStatements, vfg);
         OrderedSet<const ICFGNode*> dataDepNodes =
-            svfgNodesToICFGNodes(dataSliceNodes, currentStatements);
+            vfgNodesToICFGNodes(dataSliceNodes, currentStatements);
         currentNodes.insert(dataDepNodes.begin(), dataDepNodes.end());
 
         currentNodes = expandCallDependence(currentNodes);
@@ -940,7 +885,7 @@ ValueFlowSlice SingleSlicer::runSlicing(
             break;
     }
     ValueFlowSlice result;
-    result.svfgNodes = std::move(dataSliceNodes);
+    result.vfgNodes = std::move(dataSliceNodes);
     result.icfgNodes = std::move(currentNodes);
     return result;
 }

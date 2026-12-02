@@ -155,7 +155,7 @@ SaberCondAllocator::Condition SaberCondAllocator::getBranchCond(const SVFBasicBl
 
 SaberCondAllocator::Condition SaberCondAllocator::getEvalBrCond(const SVFBasicBlock* bb, const SVFBasicBlock* succ)
 {
-    if (getCurEvalSVFGNode() && getCurEvalSVFGNode()->getValue())
+    if ((getCurEvalSVFGNode() && getCurEvalSVFGNode()->getValue()) || curEvalValue)
         return evaluateBranchCond(bb, succ);
     else
         return getBranchCond(bb, succ);
@@ -395,6 +395,21 @@ bool SaberCondAllocator::isTestNotNullExpr(const ICFGNode* test) const
  *     There is an direct edge 1->2 with value %3
  *
  */
+void SaberCondAllocator::collectCurEvalValues(Set<const SVFVar*>& vals) const
+{
+    if (const SVFGNode* node = getCurEvalSVFGNode())
+    {
+        vals.insert(node->getValue());
+        for (const auto &it: node->getOutEdges())
+            vals.insert(it->getDstNode()->getValue());
+    }
+    else
+    {
+        vals.insert(curEvalValue);
+        vals.insert(curEvalSuccValues.begin(), curEvalSuccValues.end());
+    }
+}
+
 bool SaberCondAllocator::isTestContainsNullAndTheValue(const CmpStmt *cmp) const
 {
 
@@ -404,21 +419,13 @@ bool SaberCondAllocator::isTestContainsNullAndTheValue(const CmpStmt *cmp) const
     if (SVFUtil::isa<ConstNullPtrValVar>(op1))
     {
         Set<const SVFVar* > inDirVal;
-        inDirVal.insert(getCurEvalSVFGNode()->getValue());
-        for (const auto &it: getCurEvalSVFGNode()->getOutEdges())
-        {
-            inDirVal.insert(it->getDstNode()->getValue());
-        }
+        collectCurEvalValues(inDirVal);
         return inDirVal.find(op0) != inDirVal.end();
     }
     else if (SVFUtil::isa<ConstNullPtrValVar>(op0))
     {
         Set<const SVFVar* > inDirVal;
-        inDirVal.insert(getCurEvalSVFGNode()->getValue());
-        for (const auto &it: getCurEvalSVFGNode()->getOutEdges())
-        {
-            inDirVal.insert(it->getDstNode()->getValue());
-        }
+        collectCurEvalValues(inDirVal);
         return inDirVal.find(op1) != inDirVal.end();
     }
     return false;
