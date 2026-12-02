@@ -248,11 +248,8 @@ APOffset PAGBase::getModulusOffset(const BaseObjVar *baseObj, const APOffset &ap
 ObjTypeInfo *PAGBase::createObjTypeInfo(const SVFType *type)
 {
 
-    ObjTypeInfo* typeInfo = new ObjTypeInfo(type, Options::MaxFieldLimit());
-    if(type && type->isPointerTy())
-    {
-        typeInfo->setFlag(ObjTypeInfo::HEAP_OBJ);
-    }
+    const u32_t flags = type && type->isPointerTy() ? ObjTypeInfo::HEAP_OBJ : 0;
+    ObjTypeInfo* typeInfo = new ObjTypeInfo(type, Options::MaxFieldLimit(), flags);
     return typeInfo;
 }
 
