@@ -740,7 +740,7 @@ IntervalValue AbsExtAPI::getRangeLimitFromType(const SVFType* type)
         else if (bits == 8)
         {
             ub = static_cast<s64_t>(std::numeric_limits<uint8_t>::max());
-            lb = static_cast<s64_t>(std::numeric_limits<sint8_t>::min());
+            lb = static_cast<s64_t>(std::numeric_limits<int8_t>::min());
         }
         return IntervalValue(lb, ub);
     }
