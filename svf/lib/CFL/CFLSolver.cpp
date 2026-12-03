@@ -578,7 +578,7 @@ void MTXSolver::convertResultsFromLAGraph(
 AdvMTXSolver::AdvMTXSolver(CFLGraph* _graph, CFGrammar* _grammar)
     : MatrixCFLSolverBase(_graph, _grammar)
 {
-    normalCheckIndices();
+    checkIndexedRules();
     LAGraph_Init(nullptr);
     setupGraphNodesMaps();
     setupRules();
@@ -691,7 +691,7 @@ void AdvMTXSolver::setupRules()
     insertSymbols(origNonTerms);
 }
 
-void AdvMTXSolver::normalCheckIndices()
+void AdvMTXSolver::checkIndexedRules()
 {
     GrammarBase::Productions productions;
     for (const auto& prod : grammar->getEpsilonProds())

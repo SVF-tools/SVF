@@ -224,7 +224,7 @@ struct AdvMTXSolver : public MatrixCFLSolverBase
 
     // Preserve sparse original attributes while validating the rule families
     // that will be expanded over consecutive LAGraph positions.
-    void normalCheckIndices();
+    void checkIndexedRules();
 
     bool pushIntoWorklist(const CFLEdge* item) override;
     bool isWorklistEmpty() override;
