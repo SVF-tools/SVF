@@ -89,6 +89,16 @@ protected:
 
     static ObjTypeInference* getTypeInference();
 
+    /// Forward collect all possible infer sites starting from a value
+    static const Type* inferObjType(const Value *startValue);
+
+    /// Get the reference type of heap/static object from an allocation site.
+    //@{
+    static const Type *inferTypeOfHeapObjOrStaticObj(const Instruction* inst);
+    //@}
+
+    /// Create an objectInfo based on LLVM value
+    static ObjTypeInfo* createObjTypeInfo(const Value* val);
 
     /// Initialize TypeInfo based on LLVM Value
     static void initTypeInfo(ObjTypeInfo* typeinfo, const Value* value, const Type* ty);
@@ -108,17 +118,6 @@ protected:
 
     ///Get a reference to StructInfo.
     static StInfo* getOrAddSVFTypeInfo(const Type* T);
-
-    /// Create an objectInfo based on LLVM value
-    static ObjTypeInfo* createObjTypeInfo(const Value* val);
-
-    /// Forward collect all possible infer sites starting from a value
-    static const Type* inferObjType(const Value *startValue);
-
-    /// Get the reference type of heap/static object from an allocation site.
-    //@{
-    static const Type *inferTypeOfHeapObjOrStaticObj(const Instruction* inst);
-    //@}
 };
 
 } // End namespace SVF
