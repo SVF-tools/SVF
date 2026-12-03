@@ -69,9 +69,6 @@ public:
 
     /// various maps defined
     //{@
-    /// sym id to obj type info map
-    typedef OrderedMap<NodeID, ObjTypeInfo*> IDToTypeInfoMapTy;
-
     /// function to sym id map
     typedef OrderedMap<const FunObjVar*, NodeID> FunObjVarToIDMapTy;
 
