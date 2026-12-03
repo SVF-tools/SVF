@@ -84,8 +84,8 @@ private:
 public:
 
     /// Constructors
-    ObjTypeInfo(const SVFType* t, u32_t max)
-        : type(t), flags(0), maxOffsetLimit(max), elemNum(max), byteSize(0)
+    ObjTypeInfo(const SVFType* t, u32_t max, const u32_t flags)
+        : type(t), flags(flags), maxOffsetLimit(max), elemNum(max), byteSize(0)
     {
         assert(t && "no type information for this object?");
     }
@@ -146,6 +146,7 @@ public:
     }
 
     /// Flag for this object type
+    /// TODO(svf-llvm): once svf-llvm is removed, remove this.
     //@{
     inline void setFlag(MEMTYPE mask)
     {
