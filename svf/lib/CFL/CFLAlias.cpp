@@ -204,18 +204,7 @@ void CFLAlias::initialize()
     // Normalize CFL Grammar
     normalizeCFLGrammar();
 
-    if (Options::CFLPrintFullGraphs())
-    {
-        std::cout << "\n\n========================\nAT START:\n";
-        for (auto&& it : graph->getCFLEdges())
-        {
-            auto y = it->getEdgeKind();
-            auto kind_str = grammar->kindToStr(y);
-            std::cout << "from " << it->getSrcID() << " to " << it->getDstID()
-                      << " " << "num " << y << "str: " << kind_str << " "
-                      << it->getEdgeAttri() << std::endl;
-        }
-    }
+    printCFLGraph();
 
     // Initialize solver
     initializeSolver();
@@ -254,36 +243,13 @@ void CFLAlias::solve()
         auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(end_first - begin_first).count();
         std::cout << "Time passed: " << diff << " ms" << std::endl;
     }
-    if (Options::CFLPrintFullGraphs())
-    {
-        std::cout << "\n\n===First solve======\n";
-        for (auto&& it : graph->getCFLEdges())
-        {
-            auto y = it->getEdgeKind();
-            auto kind_str = grammar->kindToStr(y);
-            std::cout << "from " << it->getSrcID() << " to " << it->getDstID()
-                      << " " << "num " << y << "str: " << kind_str << " "
-                      << it->getEdgeAttri() << "\n";
-        }
-    }
+    printCFLGraph();
     if (Options::CFLGraph().empty())
     {
         while (updateCallGraph(pag->getIndirectCallsites()))
         {
             numOfIteration++;
-            if (Options::CFLPrintFullGraphs())
-            {
-                std::cout << "\n\n======BEFORE==========\n";
-                for (auto&& it : graph->getCFLEdges())
-                {
-                    auto y = it->getEdgeKind();
-                    auto kind_str = grammar->kindToStr(y);
-                    std::cout << "from " << it->getSrcID() << " to "
-                              << it->getDstID() << " " << "num " << y
-                              << "str: " << kind_str << " "
-                              << it->getEdgeAttri() << "\n";
-                }
-            }
+            printCFLGraph();
             auto begin_timer = std::chrono::high_resolution_clock::now();
             solver->solve();
             auto end_timer = std::chrono::high_resolution_clock::now();
@@ -292,19 +258,7 @@ void CFLAlias::solve()
                 auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(end_timer - begin_timer).count();
                 std::cout << "Time passed: " << diff << " ms" << std::endl;
             }
-            if (Options::CFLPrintFullGraphs())
-            {
-                std::cout << "\n\n======AFTER==========\n";
-                for (auto&& it : graph->getCFLEdges())
-                {
-                    auto y = it->getEdgeKind();
-                    auto kind_str = grammar->kindToStr(y);
-                    std::cout << "from " << it->getSrcID() << " to "
-                              << it->getDstID() << " " << "num " << y
-                              << "str: " << kind_str << " "
-                              << it->getEdgeAttri() << "\n";
-                }
-            }
+            printCFLGraph();
         }
     } // Only cflgraph built from bc could reanalyze by update call graph
 

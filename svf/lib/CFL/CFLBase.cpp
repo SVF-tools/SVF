@@ -121,23 +121,28 @@ void CFLBase::normalizeCFLGrammar()
     timeOfNormalizeGrammar += (end - start) / TIMEINTERVAL;
 }
 
+void CFLBase::printCFLGraph() const
+{
+    if (!Options::CFLPrintFullGraphs())
+        return;
+
+    std::cout << "\n\n===========\n";
+    for (const CFLEdge* edge : graph->getCFLEdges())
+    {
+        auto kind = edge->getEdgeKind();
+        std::cout << "from " << edge->getSrcID() << " to " << edge->getDstID()
+                  << " num " << kind << "str: " << grammar->kindToStr(kind)
+                  << " " << edge->getEdgeAttri() << "\n";
+    }
+    std::cout.flush();
+}
+
 void CFLBase::solve()
 {
     // Start solving
     double start = stat->getClk(true);
 
-    if (Options::CFLPrintFullGraphs())
-    {
-        std::cout << "\n\n========================\nAT START:\n";
-        for (auto&& it : graph->getCFLEdges())
-        {
-            auto y = it->getEdgeKind();
-            auto kind_str = grammar->kindToStr(y);
-            std::cout << "from " << it->getSrcID() << " to " << it->getDstID()
-                      << " " << "num " << y << "str: " << kind_str << " "
-                      << it->getEdgeAttri() << "\n";
-        }
-    }
+    printCFLGraph();
     auto timer_begin = std::chrono::high_resolution_clock::now();
     solver->solve();
     auto timer_end = std::chrono::high_resolution_clock::now();
@@ -146,18 +151,7 @@ void CFLBase::solve()
         auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(timer_end - timer_begin).count();
         std::cout << "Time passed: " << diff << " ms" << std::endl;
     }
-    if (Options::CFLPrintFullGraphs())
-    {
-        std::cout << "\n\n===First solve======\n";
-        for (auto&& it : graph->getCFLEdges())
-        {
-            auto y = it->getEdgeKind();
-            auto kind_str = grammar->kindToStr(y);
-            std::cout << "from " << it->getSrcID() << " to " << it->getDstID()
-                      << " " << "num " << y << "str: " << kind_str << " "
-                      << it->getEdgeAttri() << "\n";
-        }
-    }
+    printCFLGraph();
 
     double end = stat->getClk(true);
     timeOfSolving += (end - start) / TIMEINTERVAL;
