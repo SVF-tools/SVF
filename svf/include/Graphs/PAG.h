@@ -812,25 +812,16 @@ private:
     }
     inline NodeID addDummyObjNode(NodeID i, const SVFType* type)
     {
-        if (idToObjTypeInfoMap().find(i) == idToObjTypeInfoMap().end())
-        {
-            ObjTypeInfo* ti = createObjTypeInfo(type);
-            idToObjTypeInfoMap()[i] = ti;
-            return addDummyObjNode(new DummyObjVar(i, ti, nullptr));
-        }
-        else
-        {
-            return addDummyObjNode(new DummyObjVar(i, getObjTypeInfo(i), nullptr));
-        }
+        return addDummyObjNode(new DummyObjVar(i, createObjTypeInfo(type), nullptr));
     }
 
-    inline NodeID addBlackholeObjNode()
+    inline NodeID addBlackholeObjNode(ObjTypeInfo *oti)
     {
-        return addObjNode(new DummyObjVar(getBlackHoleNode(), getObjTypeInfo(getBlackHoleNode()), nullptr));
+        return addObjNode(new DummyObjVar(getBlackHoleNode(), oti, nullptr));
     }
-    inline NodeID addConstantObjNode()
+    inline NodeID addConstantObjNode(ObjTypeInfo *oti)
     {
-        return addObjNode(new DummyObjVar(getConstantNode(), getObjTypeInfo(getConstantNode()), nullptr));
+        return addObjNode(new DummyObjVar(getConstantNode(), oti, nullptr));
     }
     inline NodeID addBlackholePtrNode()
     {
