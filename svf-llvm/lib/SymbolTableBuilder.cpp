@@ -602,7 +602,9 @@ ObjTypeInfo* SymbolTableBuilder::createObjTypeInfo(const Value* val)
     {
         ObjTypeInfo* typeInfo = new ObjTypeInfo(
             llvmModuleSet()->getSVFType(objTy),
-            Options::MaxFieldLimit());
+            Options::MaxFieldLimit(),
+            0
+        );
         initTypeInfo(typeInfo,val, objTy);
         return typeInfo;
     }
@@ -615,7 +617,9 @@ ObjTypeInfo* SymbolTableBuilder::createObjTypeInfo(const Value* val)
         {
             ObjTypeInfo* typeInfo = new ObjTypeInfo(
                 llvmModuleSet()->getSVFType(val->getType()),
-                0);
+                0,
+                0
+            );
             initTypeInfo(typeInfo,val, val->getType());
             return typeInfo;
         }
