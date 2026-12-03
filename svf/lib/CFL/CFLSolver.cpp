@@ -778,7 +778,6 @@ void AdvMTXSolver::convertGraphToLAGraph()
     {
         auto SVFSymbol = GrammarBase::Symbol(edgeIt->getEdgeKind());
 
-        // TODO Investigate this?
         if (origTerms.count(SVFSymbol.kind) && SVFSymbol.attribute > 0)
         {
             if (kindToAttrMap.count(SVFSymbol.kind) == 0)
