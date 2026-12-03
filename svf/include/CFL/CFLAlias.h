@@ -148,18 +148,14 @@ private:
 class MTXAlias : public CFLAlias
 {
 public:
-    MTXAlias(PAG* pag) : CFLAlias(pag)
-    {
-    }
+    MTXAlias(PAG* pag);
     void initializeSolver() override;
 };
 
 class AdvMTXAlias : public CFLAlias
 {
 public:
-    AdvMTXAlias(PAG* pag) : CFLAlias(pag)
-    {
-    }
+    AdvMTXAlias(PAG* pag);
     void initializeSolver() override;
 };
 

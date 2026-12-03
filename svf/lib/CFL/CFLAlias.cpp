@@ -313,6 +313,10 @@ void CFLAlias::solve()
 }
 
 #if SVF_ENABLE_MATRIX_CFL
+MTXAlias::MTXAlias(PAG* pag) : CFLAlias(pag) {}
+
+AdvMTXAlias::AdvMTXAlias(PAG* pag) : CFLAlias(pag) {}
+
 void MTXAlias::initializeSolver()
 {
     solver = new MTXSolver(graph, grammar);

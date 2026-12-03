@@ -72,14 +72,14 @@ private:
 #if SVF_ENABLE_MATRIX_CFL
 class MTXVF : public CFLVF
 {
-    MTXVF(PAG* pag) : CFLVF(pag) {}
+    MTXVF(PAG* pag);
 
     void initializeSolver() override;
 };
 
 class AdvMTXVF : public CFLVF
 {
-    AdvMTXVF(PAG* pag) : CFLVF(pag) {}
+    AdvMTXVF(PAG* pag);
 
     void initializeSolver() override;
 };

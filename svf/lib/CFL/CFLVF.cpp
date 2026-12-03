@@ -104,6 +104,10 @@ void CFLVF::finalize()
 }
 
 #if SVF_ENABLE_MATRIX_CFL
+MTXVF::MTXVF(PAG* pag) : CFLVF(pag) {}
+
+AdvMTXVF::AdvMTXVF(PAG* pag) : CFLVF(pag) {}
+
 void MTXVF::initializeSolver()
 {
     solver = new MTXSolver(graph, grammar);
