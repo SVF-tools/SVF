@@ -34,7 +34,10 @@
 #include "Graphs/CFLGraph.h"
 #include "Util/GeneralType.h"
 #include "Util/WorkList.h"
+#include "Util/config.h"
+#if SVF_ENABLE_MATRIX_CFL
 #include "LAGraphX.h"
+#endif
 #include "Util/Options.h"
 #include "Util/SVFUtil.h"
 #include "Util/WorkList.h"
@@ -113,6 +116,7 @@ protected:
     //@}
 
 protected:
+#if SVF_ENABLE_MATRIX_CFL
     static void checkLAGraphResult(GrB_Info result, const char* operation,
                                    const char* message)
     {
@@ -127,12 +131,15 @@ protected:
         std::abort();
     }
 
+#endif
+
     CFLGraph* graph;
     CFGrammar* grammar;
     /// Worklist for resolution
     WorkList worklist;
 };
 
+#if SVF_ENABLE_MATRIX_CFL
 /// Shared GraphBLAS storage and graph conversion for matrix solvers.
 struct MatrixCFLSolver : public CFLSolver
 {
@@ -866,6 +873,8 @@ private:
     std::unordered_map<int, int> SVFSymbolKindToMaxAttrVal;
     std::vector<LAGraph_rule_EWCNF> LAGraphRules;
 };
+
+#endif
 
 /// Solver Utilize CFLData
 class POCRSolver : public CFLSolver

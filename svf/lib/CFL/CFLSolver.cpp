@@ -141,6 +141,7 @@ void CFLSolver::solve()
     }
 }
 
+#if SVF_ENABLE_MATRIX_CFL
 int MTXSolver::convertToLAGraph(int SVFTermOrNonTerm)
 {
     if (SVFToLAGraphTerm.count(SVFTermOrNonTerm) > 0)
@@ -410,6 +411,8 @@ void MTXSolver::convertResultsFromLAGraph(
         convertResultFromLAGraph(matrix, Label);
     }
 }
+
+#endif
 
 void POCRSolver::buildCFLData()
 {

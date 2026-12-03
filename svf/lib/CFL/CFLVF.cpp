@@ -103,6 +103,7 @@ void CFLVF::finalize()
     }
 }
 
+#if SVF_ENABLE_MATRIX_CFL
 void MTXVF::initializeSolver()
 {
     solver = new MTXSolver(graph, grammar);
@@ -112,3 +113,5 @@ void AdvMTXVF::initializeSolver()
 {
     solver = new AdvMTXSolver(graph, grammar);
 }
+
+#endif

@@ -69,6 +69,7 @@ private:
     SVFG* svfg;
 };
 
+#if SVF_ENABLE_MATRIX_CFL
 class MTXVF : public CFLVF
 {
     MTXVF(SVFIR* ir) : CFLVF(ir) {}
@@ -82,6 +83,8 @@ class AdvMTXVF : public CFLVF
 
     void initializeSolver() override;
 };
+
+#endif
 
 } // End namespace SVF
 

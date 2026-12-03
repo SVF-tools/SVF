@@ -65,6 +65,7 @@ include(CMakePackageConfigHelpers)
 # Allow checking for IPO support by the used compiler
 include(CheckIPOSupported)
 
+option(BUILD_SHARED_LIBS "Build shared SVF libraries" ON)
 include(cmake/SVFLAGraph.cmake)
 
 # Since SVF builds into non-standard directories; symlink/copy compile commands into top-level directory

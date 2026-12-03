@@ -35,10 +35,17 @@ target_sources(
 # Only expose the headers in the source tree to in-tree users of SVF
 target_include_directories(SvfCore PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>)
 
-if(BUILD_SHARED_LIBS)
-  target_link_libraries(SvfCore PUBLIC LAGraphX)
-else()
-  target_link_libraries(SvfCore PUBLIC LAGraphX_static)
+if(SVF_ENABLE_MATRIX_CFL)
+  if(BUILD_SHARED_LIBS)
+    set(_svf_lagraph_target SuiteSparse::LAGraphX)
+  else()
+    set(_svf_lagraph_target SuiteSparse::LAGraphX_static)
+  endif()
+  if(NOT TARGET ${_svf_lagraph_target})
+    message(FATAL_ERROR "The installed LAGraph package does not provide ${_svf_lagraph_target}")
+  endif()
+  target_link_libraries(SvfCore PUBLIC ${_svf_lagraph_target})
+  unset(_svf_lagraph_target)
 endif()
 
 # Set the library & .so version of the core library

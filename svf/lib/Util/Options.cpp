@@ -769,6 +769,7 @@ const Option<bool> Options::CFLAliasMeasureAlgorithmRuntime
     false
 );
 
+#if SVF_ENABLE_MATRIX_CFL
 const Option<bool> Options::MTXCopyBackOnlyStarting
 (
     "mtx-only-starting",
@@ -798,6 +799,8 @@ const Option<u32_t> Options::AdvancedMTXOptimizations
     "block=8",
     7
 );
+
+#endif
 
 const Option<bool> Options::POCRAlias(
     "pocr-alias",

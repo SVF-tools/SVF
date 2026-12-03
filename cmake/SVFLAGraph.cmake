@@ -1,40 +1,33 @@
-include(FetchContent)
-
-# Keep dependency settings local to this setup, especially the SuiteSparse
-# integration flag used to supply GraphBLAS targets to LAGraph.
-function(svf_make_lagraph_available)
-  set(FETCHCONTENT_QUIET FALSE)
-  FetchContent_Declare(
-    LAGraph
-    GIT_REPOSITORY https://github.com/Aleksey2509/LAGraph.git
-    GIT_TAG CFL_optimizations
-    GIT_PROGRESS TRUE
-  )
-
-  if(DEFINED BUILD_SHARED_LIBS AND NOT BUILD_SHARED_LIBS)
-    set(BUILD_STATIC_LIBS ON)
-    if(NOT DEFINED ENV{GRAPHBLAS_ROOT})
-      # The fork's standalone fetch path assumes a shared GraphBLAS target.
-      # Supply GraphBLAS first and use LAGraph's SuiteSparse integration path,
-      # which supports GraphBLAS_static as well as GraphBLAS.
-      FetchContent_Declare(
-        GraphBLAS
-        GIT_REPOSITORY https://github.com/DrTimothyAldenDavis/GraphBLAS.git
-        GIT_TAG stable
-        GIT_PROGRESS TRUE
-      )
-      FetchContent_MakeAvailable(GraphBLAS)
-      set(SUITESPARSE_ROOT_CMAKELISTS TRUE)
-    endif()
+# The published matrix SDK is supported only on native Ubuntu 24.04 x86_64.
+set(_svf_matrix_platform OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$" AND
+   CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+   NOT CMAKE_CROSSCOMPILING AND EXISTS "/etc/os-release")
+  file(STRINGS "/etc/os-release" _svf_os_release REGEX "^(ID|VERSION_ID)=")
+  string(REPLACE "\"" "" _svf_os_release "${_svf_os_release}")
+  if("ID=ubuntu" IN_LIST _svf_os_release AND
+     "VERSION_ID=24.04" IN_LIST _svf_os_release)
+    set(_svf_matrix_platform ON)
   endif()
+  unset(_svf_os_release)
+endif()
+option(SVF_ENABLE_MATRIX_CFL "Build LAGraph matrix CFL solvers" ${_svf_matrix_platform})
+if(SVF_ENABLE_MATRIX_CFL AND NOT _svf_matrix_platform)
+  message(FATAL_ERROR "Matrix CFL solvers require native Ubuntu 24.04 x86_64")
+endif()
+unset(_svf_matrix_platform)
+if(NOT SVF_ENABLE_MATRIX_CFL)
+  message(STATUS "Matrix CFL solvers disabled; LAGraph and GraphBLAS are not required")
+  return()
+endif()
 
-  FetchContent_MakeAvailable(LAGraph)
+# Dependencies are installed by build.sh or supplied by the caller.
+set(LAGRAPH_ROOT "$ENV{LAGRAPH_ROOT}" CACHE PATH
+    "Installation prefix containing LAGraph and GraphBLAS")
+if(LAGRAPH_ROOT)
+  list(PREPEND CMAKE_PREFIX_PATH "${LAGRAPH_ROOT}")
+endif()
 
-  # The fork omits the core library from the experimental static target.
-  # PUBLIC also carries its include paths and dependencies to SVF consumers.
-  if(TARGET LAGraphX_static)
-    target_link_libraries(LAGraphX_static PUBLIC LAGraph_static)
-  endif()
-endfunction()
-
-svf_make_lagraph_available()
+find_package(GraphBLAS CONFIG REQUIRED)
+find_package(LAGraph CONFIG REQUIRED)

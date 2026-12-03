@@ -75,18 +75,21 @@ find_dependency(Z3 REQUIRED)
 # Find upstream LLVM (required)
 find_dependency(LLVM CONFIG REQUIRED)
 
-# Find the public matrix-solver dependency and its transitive dependencies.
-find_dependency(GraphBLAS CONFIG REQUIRED)
-# LAGraph expects the compatibility target used by its FindGraphBLAS module.
-if(NOT TARGET GraphBLAS::GraphBLAS AND TARGET SuiteSparse::GraphBLAS)
-    get_target_property(_SVF_GRAPHBLAS_TARGET SuiteSparse::GraphBLAS ALIASED_TARGET)
-    if(NOT _SVF_GRAPHBLAS_TARGET)
-        set(_SVF_GRAPHBLAS_TARGET SuiteSparse::GraphBLAS)
-    endif()
-    add_library(GraphBLAS::GraphBLAS ALIAS ${_SVF_GRAPHBLAS_TARGET})
-    unset(_SVF_GRAPHBLAS_TARGET)
+set(SVF_ENABLE_MATRIX_CFL @SVF_ENABLE_MATRIX_CFL@)
+if(SVF_ENABLE_MATRIX_CFL)
+  # Find the public matrix-solver dependency and its transitive dependencies.
+  find_dependency(GraphBLAS CONFIG REQUIRED)
+  # LAGraph expects the compatibility target used by its FindGraphBLAS module.
+  if(NOT TARGET GraphBLAS::GraphBLAS AND TARGET SuiteSparse::GraphBLAS)
+      get_target_property(_SVF_GRAPHBLAS_TARGET SuiteSparse::GraphBLAS ALIASED_TARGET)
+      if(NOT _SVF_GRAPHBLAS_TARGET)
+          set(_SVF_GRAPHBLAS_TARGET SuiteSparse::GraphBLAS)
+      endif()
+      add_library(GraphBLAS::GraphBLAS ALIAS ${_SVF_GRAPHBLAS_TARGET})
+      unset(_SVF_GRAPHBLAS_TARGET)
+  endif()
+  find_dependency(LAGraph CONFIG REQUIRED)
 endif()
-find_dependency(LAGraph CONFIG REQUIRED)
 
 # Import SVF targets after their dependencies are available.
 include("${CMAKE_CURRENT_LIST_DIR}/SVFTargets.cmake")

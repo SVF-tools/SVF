@@ -3,6 +3,7 @@
 #ifndef OPTIONS_H_
 #define OPTIONS_H_
 
+#include "Util/config.h"
 #include "Util/CommandLine.h"
 #include "Util/SVFStat.h"
 #include "MemoryModel/PTATY.h"
@@ -229,10 +230,13 @@ public:
     static const Option<bool> CFLPrintFullGraphs;
     static const Option<bool> CFLMeasureFullRuntime;
     static const Option<bool> CFLAliasMeasureAlgorithmRuntime;
+#if SVF_ENABLE_MATRIX_CFL
     static const Option<bool> MTXCopyBackOnlyStarting;
     static const Option<bool> MTXAlias;
     static const Option<bool> AdvancedMTXAlias;
     static const Option<u32_t> AdvancedMTXOptimizations;
+#endif
+
     static const Option<bool> POCRAlias;
     static const Option<bool> POCRHybrid;
     static const Option<bool> Customized;
