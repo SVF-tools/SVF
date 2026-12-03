@@ -125,13 +125,13 @@ protected:
 
 #if SVF_ENABLE_MATRIX_CFL
 /// Shared GraphBLAS storage and graph conversion for matrix solvers.
-struct MatrixCFLSolver : public CFLSolver
+struct MatrixCFLSolverBase : public CFLSolver
 {
     using MatrixOwner = std::unique_ptr<GrB_Matrix, decltype(&GrB_Matrix_free)>;
 
-    MatrixCFLSolver(CFLGraph* graph, CFGrammar* grammar);
-    MatrixCFLSolver(const MatrixCFLSolver&) = delete;
-    MatrixCFLSolver& operator=(const MatrixCFLSolver&) = delete;
+    MatrixCFLSolverBase(CFLGraph* graph, CFGrammar* grammar);
+    MatrixCFLSolverBase(const MatrixCFLSolverBase&) = delete;
+    MatrixCFLSolverBase& operator=(const MatrixCFLSolverBase&) = delete;
 
     std::unordered_map<NodeID, GrB_Index> SVFToLAGraphNodes;
     std::unordered_map<GrB_Index, NodeID> LAGraphToSVFNodes;
@@ -153,7 +153,7 @@ protected:
     void insertInputEdge(size_t matrixIndex, const CFLEdge* edge);
 };
 
-struct MTXSolver : public MatrixCFLSolver
+struct MTXSolver : public MatrixCFLSolverBase
 {
     MTXSolver(CFLGraph* _graph, CFGrammar* _grammar);
     std::vector<LAGraph_rule_WCNF> rules;
@@ -199,7 +199,7 @@ struct MTXSolver : public MatrixCFLSolver
     void solve() override;
 };
 
-struct AdvMTXSolver : public MatrixCFLSolver
+struct AdvMTXSolver : public MatrixCFLSolverBase
 {
     enum Optimization : uint8_t
     {

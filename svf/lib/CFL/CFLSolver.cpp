@@ -160,12 +160,12 @@ void CFLSolver::checkLAGraphResult(GrB_Info result, const char* operation,
     std::abort();
 }
 
-MatrixCFLSolver::MatrixCFLSolver(CFLGraph* graph, CFGrammar* grammar)
+MatrixCFLSolverBase::MatrixCFLSolverBase(CFLGraph* graph, CFGrammar* grammar)
     : CFLSolver(graph, grammar)
 {
 }
 
-void MatrixCFLSolver::setupGraphNodesMaps()
+void MatrixCFLSolverBase::setupGraphNodesMaps()
 {
     SVFToLAGraphNodes.clear();
     LAGraphToSVFNodes.clear();
@@ -178,7 +178,7 @@ void MatrixCFLSolver::setupGraphNodesMaps()
     nodeNum = index;
 }
 
-void MatrixCFLSolver::convertResultFromLAGraph(GrB_Matrix matrix, Symbol label)
+void MatrixCFLSolverBase::convertResultFromLAGraph(GrB_Matrix matrix, Symbol label)
 {
     GrB_Index count = 0;
     checkLAGraphResult(GrB_Matrix_nvals(&count, matrix), "GrB_Matrix_nvals",
@@ -197,7 +197,7 @@ void MatrixCFLSolver::convertResultFromLAGraph(GrB_Matrix matrix, Symbol label)
                               label);
 }
 
-std::vector<MatrixCFLSolver::MatrixOwner> MatrixCFLSolver::ownMatrices(
+std::vector<MatrixCFLSolverBase::MatrixOwner> MatrixCFLSolverBase::ownMatrices(
     std::vector<GrB_Matrix>& slots)
 {
     std::vector<MatrixOwner> owners;
@@ -207,7 +207,7 @@ std::vector<MatrixCFLSolver::MatrixOwner> MatrixCFLSolver::ownMatrices(
     return owners;
 }
 
-void MatrixCFLSolver::resetInputMatrices(size_t count)
+void MatrixCFLSolverBase::resetInputMatrices(size_t count)
 {
     setupGraphNodesMaps();
     adjMatrices.clear();
@@ -218,7 +218,7 @@ void MatrixCFLSolver::resetInputMatrices(size_t count)
                            "GrB_Matrix_new", nullptr);
 }
 
-void MatrixCFLSolver::insertInputEdge(size_t matrixIndex, const CFLEdge* edge)
+void MatrixCFLSolverBase::insertInputEdge(size_t matrixIndex, const CFLEdge* edge)
 {
     checkLAGraphResult(
         GrB_Matrix_setElement_BOOL(adjMatricesHolder.at(matrixIndex), true,
@@ -228,7 +228,7 @@ void MatrixCFLSolver::insertInputEdge(size_t matrixIndex, const CFLEdge* edge)
 }
 
 MTXSolver::MTXSolver(CFLGraph* _graph, CFGrammar* _grammar)
-    : MatrixCFLSolver(_graph, _grammar)
+    : MatrixCFLSolverBase(_graph, _grammar)
 {
     LAGraph_Init(nullptr);
     setupNonTermMaps();
@@ -576,7 +576,7 @@ void MTXSolver::convertResultsFromLAGraph(
 }
 
 AdvMTXSolver::AdvMTXSolver(CFLGraph* _graph, CFGrammar* _grammar)
-    : MatrixCFLSolver(_graph, _grammar)
+    : MatrixCFLSolverBase(_graph, _grammar)
 {
     normalCheckIndices();
     LAGraph_Init(nullptr);
