@@ -1309,10 +1309,9 @@ SVFType* LLVMModuleSet::addSVFTypeInfo(const Type* T)
     }
     else if (const IntegerType* intT = SVFUtil::dyn_cast<IntegerType>(T))
     {
-        auto svfIntT = new SVFIntegerType(id, byteSize);
         unsigned signWidth = intT->getBitWidth();
         assert(signWidth < INT16_MAX && "Integer width too big");
-        svfIntT->setSignAndWidth(intT->getSignBit() ? -signWidth : signWidth);
+        auto svfIntT = new SVFIntegerType(id, byteSize);
         svftype = svfIntT;
     }
     else if (const FunctionType* ft = SVFUtil::dyn_cast<FunctionType>(T))

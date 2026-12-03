@@ -335,16 +335,6 @@ class SVFIntegerType : public SVFType
 {
     friend class GraphDBClient;
 
-private:
-    short signAndWidth; ///< For printing
-
-protected:
-
-    short getSignAndWidth() const
-    {
-        return signAndWidth;
-    }
-
 public:
     SVFIntegerType(u32_t i, u32_t byteSize = 1) : SVFType(true, SVFIntegerTy, i, byteSize) {}
     static inline bool classof(const SVFType* node)
@@ -353,16 +343,6 @@ public:
     }
 
     void print(std::ostream& os) const override;
-
-    void setSignAndWidth(short sw)
-    {
-        signAndWidth = sw;
-    }
-
-    bool isSigned() const
-    {
-        return signAndWidth < 0;
-    }
 };
 
 class SVFFunctionType : public SVFType
