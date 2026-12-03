@@ -148,7 +148,7 @@ private:
 class MTXAlias : public CFLAlias
 {
 public:
-    MTXAlias(SVFIR* ir) : CFLAlias(ir)
+    MTXAlias(PAG* pag) : CFLAlias(pag)
     {
     }
     void initializeSolver() override;
@@ -157,7 +157,7 @@ public:
 class AdvMTXAlias : public CFLAlias
 {
 public:
-    AdvMTXAlias(SVFIR* ir) : CFLAlias(ir)
+    AdvMTXAlias(PAG* pag) : CFLAlias(pag)
     {
     }
     void initializeSolver() override;
