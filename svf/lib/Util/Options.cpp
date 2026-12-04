@@ -748,6 +748,60 @@ const Option<bool> Options::CFLSVFG(
     false
 );
 
+const Option<bool> Options::CFLPrintFullGraphs
+(
+    "cfl-alias-print-graph",
+    "When explicit to true, full CFL graph will be printed",
+    false
+);
+
+const Option<bool> Options::CFLMeasureFullRuntime
+(
+    "cfl-alias-measure-runtime",
+    "When explicit to true, the full runtime of the CFLSolver will be measured and printed",
+    false
+);
+
+const Option<bool> Options::CFLAliasMeasureAlgorithmRuntime
+(
+    "cfl-alias-measure-algo-runtime",
+    "When explicit to true, the runtime of just the CFLSolver algorithm will be measured and printed",
+    false
+);
+
+#if SVF_ENABLE_MATRIX_CFL
+const Option<bool> Options::MTXCopyBackOnlyStarting
+(
+    "mtx-only-starting",
+    "When explicit to true, only the edges corresponding to starting nonterminal will be extracted from artefacts of matrix algorithm",
+    true
+);
+
+const Option<bool> Options::MTXAlias
+(
+    "mtx-alias",
+    "When explicit to true, cfl data builder will use matrix algorithm for solving reachability problem ",
+    false
+);
+
+const Option<bool> Options::AdvancedMTXAlias
+(
+    "adv-mtx-alias",
+    "When explicit to true, cfl data builder will use advanced matrix algorithm for solving reachability problem ",
+    false
+
+);
+
+const Option<u32_t> Options::AdvancedMTXOptimizations
+(
+    "adv-mtx-optimizations",
+    "LAGraph advanced CFL optimization bit mask: empty=1, format=2, lazy=4, "
+    "block=8",
+    7
+);
+
+#endif
+
 const Option<bool> Options::POCRAlias(
     "pocr-alias",
     "When explicit to true, cfl data builder will transfer CFL graph to CFLData.",

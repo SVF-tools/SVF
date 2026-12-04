@@ -103,6 +103,9 @@ public:
     //@}
 
 protected:
+    /// Print the current graph when CFLPrintFullGraphs is enabled.
+    void printCFLGraph() const;
+
     PAG* pag;
     CFLGraph* graph;
     GrammarBase* grammarBase;

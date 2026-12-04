@@ -12,6 +12,7 @@
 #
 # If LLVM_DIR or Z3_DIR points to an existing directory, that installation is used.
 # Otherwise, this script installs/downloads the supported prebuilt dependencies.
+# LAGRAPH_ROOT selects an existing LAGraph/GraphBLAS SDK installation.
 #
 # Linux dependencies include: build-essential libncurses5 libncurses-dev cmake zlib1g-dev unzip xz-utils
 
@@ -45,6 +46,10 @@ MSYS2_PKG_SUFFIX="${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-${MSYS2_LL
 # Keep this consistent with LLVM_DIR in setup.sh and llvm_version in Dockerfile.
 LLVMHome="llvm-${LLVMVer}.obj"
 Z3Home="z3.obj"
+LAGraphHome="lagraph-1.2.1-449d4532-graphblas-10.5.4-6354c96a-ubuntu24.04-x86_64.obj"
+LAGraphArchive="${LAGraphHome}.tar.gz"
+LAGraphURL="https://github.com/FormalLanguageConstrainedPathQuerying/SVF/releases/download/matrix-deps-v1/${LAGraphArchive}"
+LAGraphSHA256="c715f1e49b957c93564a6ec9b86c63dca2a4992efa0d0e340ace3bb1cec22799"
 
 UbuntuArmLLVM_RTTI="https://github.com/SVF-tools/SVF/releases/download/SVF-3.3/llvm-${LLVMVer}-ubuntu26-rtti-aarch64.tar.gz"
 UbuntuArmLLVM="https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVMVer}/LLVM-${LLVMVer}-Linux-ARM64.tar.xz"
@@ -82,6 +87,8 @@ Options:
 Environment variables:
   LLVM_DIR           Use an existing LLVM installation.
   Z3_DIR             Use an existing Z3 installation.
+  LAGRAPH_ROOT       Use an existing LAGraph/GraphBLAS installation prefix.
+  SVF_ENABLE_MATRIX_CFL  AUTO (default), ON, or OFF. Supported on Ubuntu 24.04 x86_64.
   SVF_BUILD_JOBS     Number of parallel build jobs. Default: 8.
   SVF_SANITIZER      Sanitizer option passed to CMake.
   SVF_ENABLE_ASSERTIONS  Enable assertions. Default: ON.
@@ -216,6 +223,35 @@ print_config() {
     echo "  Jobs:           ${jobs}"
     echo "  LLVM_DIR:       ${LLVM_DIR:-n/a}"
     echo "  Z3_DIR:         ${Z3_DIR:-n/a}"
+    echo "  LAGRAPH_ROOT:   ${LAGRAPH_ROOT:-n/a}"
+    echo "  Matrix CFL:     ${SVF_ENABLE_MATRIX_CFL}"
+}
+
+matrix_platform_supported() {
+    [[ "$sysOS" == Linux && ( "$arch" == x86_64 || "$arch" == amd64 ) &&
+       -f /etc/os-release ]] &&
+        (source /etc/os-release && [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]])
+}
+
+configure_matrix_cfl() {
+    case "${SVF_ENABLE_MATRIX_CFL:-AUTO}" in
+        AUTO|auto)
+            if matrix_platform_supported; then
+                SVF_ENABLE_MATRIX_CFL=ON
+            else
+                SVF_ENABLE_MATRIX_CFL=OFF
+            fi
+            ;;
+        ON|on|TRUE|true|1)
+            if ! matrix_platform_supported; then
+                echo "Matrix CFL solvers require Ubuntu 24.04 x86_64."
+                return 1
+            fi
+            SVF_ENABLE_MATRIX_CFL=ON
+            ;;
+        OFF|off|FALSE|false|0) SVF_ENABLE_MATRIX_CFL=OFF ;;
+        *) echo "SVF_ENABLE_MATRIX_CFL must be AUTO, ON, or OFF."; return 1 ;;
+    esac
 }
 
 require_cmd() {
@@ -512,7 +548,68 @@ ensure_z3() {
     fi
 }
 
+validate_lagraph() {
+    local prefix="$1"
+    [[ -f "$prefix/lib/cmake/LAGraph/LAGraphConfig.cmake" &&
+       -f "$prefix/lib/cmake/GraphBLAS/GraphBLASConfig.cmake" ]]
+}
+
+ensure_lagraph() {
+    if [[ -n "${LAGRAPH_ROOT:-}" ]]; then
+        if ! validate_lagraph "$LAGRAPH_ROOT"; then
+            echo "LAGRAPH_ROOT must contain installed LAGraph and GraphBLAS CMake packages."
+            return 1
+        fi
+        LAGRAPH_ROOT=$(cd -- "$LAGRAPH_ROOT" && pwd -P)
+        export LAGRAPH_ROOT
+        echo "Using existing LAGRAPH_ROOT=$LAGRAPH_ROOT"
+        return
+    fi
+
+    local prefix="$SVFHOME/$LAGraphHome"
+    if [[ ! -d "$prefix" ]]; then
+        if ! matrix_platform_supported; then
+            echo "The bundled LAGraph SDK supports Ubuntu 24.04 x86_64."
+            echo "Set LAGRAPH_ROOT to a compatible installation for this platform."
+            return 1
+        fi
+
+        local archive="$SVFHOME/$LAGraphArchive"
+        local actual_sha256
+        require_cmd sha256sum coreutils
+        generic_download_file "$LAGraphURL" "$archive"
+        actual_sha256=$(sha256sum "$archive")
+        actual_sha256=${actual_sha256%% *}
+        if [[ "$actual_sha256" != "$LAGraphSHA256" ]]; then
+            echo "LAGraph archive checksum mismatch: $archive"
+            echo "Remove this archive and retry the download."
+            return 1
+        fi
+
+        local unpack_dir
+        unpack_dir=$(mktemp -d "$SVFHOME/.lagraph-unpack.XXXXXX")
+        if ! tar -xzf "$archive" -C "$unpack_dir" ||
+           ! validate_lagraph "$unpack_dir/$LAGraphHome"; then
+            rm -rf "$unpack_dir"
+            echo "LAGraph archive does not contain a valid SDK installation."
+            return 1
+        fi
+        mv "$unpack_dir/$LAGraphHome" "$prefix"
+        rmdir "$unpack_dir"
+        rm "$archive"
+    fi
+    if ! validate_lagraph "$prefix"; then
+        echo "Incomplete LAGraph SDK at $prefix. Remove it and rerun build.sh."
+        return 1
+    fi
+    export LAGRAPH_ROOT="$prefix"
+}
+
 configure_runtime_env() {
+    local matrix_lib_path=""
+    if [[ "$SVF_ENABLE_MATRIX_CFL" == ON ]]; then
+        matrix_lib_path="$LAGRAPH_ROOT/lib:"
+    fi
     export PATH="$LLVM_DIR/bin:$Z3_DIR/bin:$PATH"
     local llvm_lib_dirs="$LLVM_DIR/lib"
     if [[ -d "$LLVM_DIR/lib/x86_64-unknown-linux-gnu" ]]; then
@@ -520,11 +617,12 @@ configure_runtime_env() {
     elif [[ -d "$LLVM_DIR/lib/aarch64-unknown-linux-gnu" ]]; then
         llvm_lib_dirs="$LLVM_DIR/lib/aarch64-unknown-linux-gnu:$llvm_lib_dirs"
     fi
-    export LD_LIBRARY_PATH="$llvm_lib_dirs:$Z3_DIR/bin:${LD_LIBRARY_PATH:-}"
-    export DYLD_LIBRARY_PATH="$LLVM_DIR/lib:$Z3_DIR/bin:${DYLD_LIBRARY_PATH:-}"
+    export LD_LIBRARY_PATH="${matrix_lib_path}$llvm_lib_dirs/lib:$Z3_DIR/bin:${LD_LIBRARY_PATH:-}"
+    export DYLD_LIBRARY_PATH="${matrix_lib_path}$LLVM_DIR/lib:$Z3_DIR/bin:${DYLD_LIBRARY_PATH:-}"
 
     echo "LLVM_DIR=$LLVM_DIR"
     echo "Z3_DIR=$Z3_DIR"
+    echo "LAGRAPH_ROOT=${LAGRAPH_ROOT:-n/a}"
 }
 
 build_svf() {
@@ -631,6 +729,8 @@ build_svf() {
         ${SVF_DEBUG_INFO:+-DSVF_DEBUG_INFO=ON}       \
         -DBUILD_SHARED_LIBS="$BUILD_DYN_LIB"         \
         "${cmake_generator_args[@]}"                \
+        -DSVF_ENABLE_MATRIX_CFL:BOOL="$SVF_ENABLE_MATRIX_CFL" \
+        -DLAGRAPH_ROOT:PATH="${LAGRAPH_ROOT:-}"      \
         "${cmake_rpath_args[@]}"                    \
         -S "$SVFHOME" -B "$build_dir"
 
@@ -642,12 +742,16 @@ main() {
     parse_args "$@"
     normalise_options
     select_dependency_urls
+    configure_matrix_cfl
     print_config
 
     cd "$SVFHOME"
 
     ensure_llvm
     ensure_z3
+    if [[ "$SVF_ENABLE_MATRIX_CFL" == ON ]]; then
+        ensure_lagraph
+    fi
     configure_runtime_env
     build_svf
 
