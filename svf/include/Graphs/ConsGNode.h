@@ -66,6 +66,10 @@ private:
     ConstraintEdge::ConstraintEdgeSetTy addressInEdges; ///< all incoming address edge of this node
     ConstraintEdge::ConstraintEdgeSetTy addressOutEdges; ///< all outgoing address edge of this node
 
+    /// Access paths of GEPs with a constant byte offset (AccessPath::hasByteOffset) that were
+    /// inside an SCC this node represents; see Andersen::expandSccByteGeps
+    std::vector<AccessPath> sccByteGeps;
+
 public:
     /// For stride-based field representation
     NodeBS strides;
@@ -85,6 +89,20 @@ public:
     inline void setPWCNode()
     {
         _isPWCNode = true;
+    }
+    //@}
+
+    /// GEPs with a constant byte offset that were inside an SCC this node represents. A merge
+    /// removes them from the graph: the pointer may be offset by them any number of times.
+    //@{
+    inline const std::vector<AccessPath>& getSccByteGeps() const
+    {
+        return sccByteGeps;
+    }
+    inline void addSccByteGep(const AccessPath& ap)
+    {
+        if (std::find(sccByteGeps.begin(), sccByteGeps.end(), ap) == sccByteGeps.end())
+            sccByteGeps.push_back(ap);
     }
     //@}
 

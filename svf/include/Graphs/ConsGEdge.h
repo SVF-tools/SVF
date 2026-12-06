@@ -346,8 +346,33 @@ public:
 
     /// Constructor
     VariantGepCGEdge(ConstraintNode* s, ConstraintNode* d, EdgeID id)
-        : GepCGEdge(s,d,VariantGep,id)
+        : GepCGEdge(s,d,VariantGep,id), hasByteOff(false)
     {}
+    /// Constructor of the edge of a GEP with a constant byte offset (AccessPath::hasByteOffset)
+    VariantGepCGEdge(ConstraintNode* s, ConstraintNode* d, const AccessPath& ap, EdgeID id)
+        : GepCGEdge(s,d,VariantGep,id), ap(ap), hasByteOff(ap.hasByteOffset())
+    {}
+
+    /// Whether the edge's GEP has a constant byte offset, which an analysis may resolve for each
+    /// object (SVFIR::getFieldsAtByteOffset) instead of making the objects field-insensitive
+    inline bool hasByteOffset() const
+    {
+        return hasByteOff;
+    }
+    inline const AccessPath& getAccessPath() const
+    {
+        assert(hasByteOff && "no byte offset");
+        return ap;
+    }
+    /// Drop the byte offset, when another GEP with a different one shares this edge
+    inline void clearByteOffset()
+    {
+        hasByteOff = false;
+    }
+
+private:
+    AccessPath ap;	///< Access path of a GEP with a constant byte offset
+    bool hasByteOff;	///< Whether ap is the access path of such a GEP
 };
 
 } // End namespace SVF

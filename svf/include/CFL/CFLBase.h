@@ -30,6 +30,7 @@
 #ifndef INCLUDE_CFL_CFLBASE_H_
 #define INCLUDE_CFL_CFLBASE_H_
 
+#include "CFL/CFLGraphBuilder.h"
 #include "CFL/CFLSolver.h"
 #include "CFL/CFGrammar.h"
 #include "MemoryModel/PointerAnalysisImpl.h"
@@ -108,6 +109,9 @@ protected:
     GrammarBase* grammarBase;
     CFGrammar* grammar;
     CFLSolver* solver;
+    /// Nodes defined by a chain of GEPs with a constant byte offset, from the builder of a graph
+    /// built from the PAG (AliasCFLGraphBuilder::getByteGepChains)
+    AliasCFLGraphBuilder::GepChainMap byteGepChains;
 };
 
 } // End namespace SVF

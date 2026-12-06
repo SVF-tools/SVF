@@ -609,20 +609,6 @@ void PAGBuilder::initialiseNodes()
 
 }
 
-/*
-    https://github.com/SVF-tools/SVF/issues/524
-    Handling single value types, for constant index, including pointer, integer, etc
-    e.g. field_idx = getelementptr i8, %i8* %p, i64 -4
-    We can obtain the field index by inferring the byteoffset if %p is casted from a pointer to a struct
-    For another example, the following can be an array access.
-    e.g. field_idx = getelementptr i8, %struct_type %p, i64 1
-
-*/
-u32_t PAGBuilder::inferFieldIdxFromByteOffset(const llvm::GEPOperator* gepOp, DataLayout *dl, AccessPath& ap, APOffset idx)
-{
-    return 0;
-}
-
 /*!
  * Return the object node offset according to GEP insn (V).
  * Given a gep edge p = q + i, if "i" is a constant then we return its offset size
@@ -725,15 +711,139 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
                 isConst = false;
             }
 
-            // The actual index
-            //s32_t idx = op->getSExtValue();
-
-            // For pointer arithmetic we ignore the byte offset
-            // consider using inferFieldIdxFromByteOffset(geopOp,dataLayout,ap,idx)?
-            // ap.setFldIdx(ap.getConstantFieldIdx() + inferFieldIdxFromByteOffset(geopOp,idx));
+            // A constant first index is not added here: the byte offset it gives is mapped to a
+            // field, when it can be, by computeConstFirstIdxGepOffset.
         }
     }
     return isConst;
+}
+
+/// Whether a GEP's first index is a non-zero constant, which computeGepOffset ignores:
+/// `getelementptr i8, ptr %a, i64 8` gets the field of its remaining indices (none), field 0.
+static bool hasNonZeroConstFirstIdx(const llvm::GEPOperator* gep)
+{
+    if (gep->getNumIndices() == 0)
+        return false;
+    const ConstantInt* idx = SVFUtil::dyn_cast<ConstantInt>(gep->idx_begin()->get());
+    return idx && !idx->isZero();
+}
+
+/*!
+ * The stack or global object and byte offset a pointer is, if it is reached from the object
+ * through GEPs with constant indices only, and the field a points-to analysis gives it. For
+ * %S = type { ptr, ptr } and %a = alloca %S:
+ *   %a                                     -> {%a, 0, field 0}
+ *   %b = getelementptr i8, ptr %a, i64 8   -> {%a, 8, field 1}
+ *   %c = getelementptr i8, ptr %a, i64 4   -> {%a, 4, no field}
+ *   %d = getelementptr i8, ptr %c, i64 4   -> {%a, 8, field 1}
+ *   %e = getelementptr %S, ptr %a, i32 0, i32 1 -> {%a, 8, field 1}
+ *   %f = getelementptr i8, ptr %a, i64 16  -> std::nullopt (outside the object)
+ *   %g = getelementptr i8, ptr %arg, i64 8 -> std::nullopt (no stack or global object)
+ * A GEP whose first index is not a non-zero constant keeps the field computeGepOffset gives it,
+ * which need not be the field at its offset when its source type is not the type there.
+ */
+std::optional<PAGBuilder::RootedOffset> PAGBuilder::getRootedOffset(const Value* ptr)
+{
+    auto it = rootedOffsets.find(ptr);
+    if (it != rootedOffsets.end())
+        return it->second;
+    // A GEP may use itself in unreachable code; the entry ends such a cycle.
+    rootedOffsets[ptr] = std::nullopt;
+    std::optional<RootedOffset> result = computeRootedOffset(ptr);
+    rootedOffsets[ptr] = result;
+    return result;
+}
+
+std::optional<PAGBuilder::RootedOffset> PAGBuilder::computeRootedOffset(const Value* ptr)
+{
+    if (const AllocaInst* alloca = SVFUtil::dyn_cast<AllocaInst>(ptr))
+    {
+        if (alloca->isArrayAllocation() || !alloca->getAllocatedType()->isSized())
+            return std::nullopt;
+        return RootedOffset{alloca, 0, 0};
+    }
+    if (const GlobalVariable* global = SVFUtil::dyn_cast<GlobalVariable>(ptr))
+    {
+        if (!global->getValueType()->isSized())
+            return std::nullopt;
+        return RootedOffset{global, 0, 0};
+    }
+    const llvm::GEPOperator* gep = SVFUtil::dyn_cast<llvm::GEPOperator>(ptr);
+    if (!gep || gep->getType()->isVectorTy())
+        return std::nullopt;
+    std::optional<RootedOffset> base = getRootedOffset(gep->getPointerOperand());
+    if (!base)
+        return std::nullopt;
+
+    // The GEP's address is the object's start plus base->offset plus its own constant offset,
+    // modulo the index width. A defined access through it lies at that offset in the object.
+    const DataLayout& dl = *getDataLayout(llvmModuleSet()->getMainLLVMModule());
+    const Type* objTy = SVFUtil::isa<AllocaInst>(base->root)
+                        ? SVFUtil::cast<AllocaInst>(base->root)->getAllocatedType()
+                        : SVFUtil::cast<GlobalVariable>(base->root)->getValueType();
+    llvm::TypeSize objSize = dl.getTypeAllocSize(const_cast<Type*>(objTy));
+    llvm::APInt offset(dl.getIndexSizeInBits(gep->getPointerAddressSpace()), base->offset);
+    if (objSize.isScalable() || !gep->accumulateConstantOffset(dl, offset) ||
+            offset.uge(objSize.getFixedValue()))
+        return std::nullopt;
+
+    // Field indices are known only for an object with at most Options::MaxFieldLimit() fields:
+    // a points-to analysis reduces the indices of a larger one (PAGBase::getModulusOffset).
+    const SVFType* objSVFTy = llvmModuleSet()->getSVFType(objTy);
+    APOffset numOfFields = pag->getNumOfFlattenElements(objSVFTy);
+    std::optional<APOffset> field;
+    if (!base->field || numOfFields > (APOffset)Options::MaxFieldLimit())
+        field = std::nullopt;
+    else if (hasNonZeroConstFirstIdx(gep))
+    {
+        // computeConstFirstIdxGepOffset gives such a GEP the field at its offset, if there is one
+        field = pag->getFieldAtByteOffset(objSVFTy, offset.getZExtValue());
+    }
+    else
+    {
+        // The field computeGepOffset gives the GEP, unless the sum leaves the object's fields
+        AccessPath ap(0, llvmModuleSet()->getSVFType(gep->getSourceElementType()));
+        if (computeGepOffset(gep, ap) && *base->field + ap.getConstantStructFldIdx() < numOfFields)
+            field = *base->field + ap.getConstantStructFldIdx();
+    }
+    return RootedOffset{base->root, offset.getZExtValue(), field};
+}
+
+/*!
+ * Offset of a GEP whose first index is a non-zero constant. computeGepOffset ignores that index,
+ * so `getelementptr i8, ptr %a, i64 8` on %a = alloca { ptr, ptr } would get field 0, although
+ * every defined access through it is in field 1.
+ * - When the GEP is a stack or global object plus a constant offset at the start of a field,
+ *   and its base's field is known (getRootedOffset), it gets that field minus its base's. The
+ *   difference can be negative: the sum a points-to analysis forms is the field.
+ * - Otherwise its field depends on the object its base points into. When its indices are
+ *   constant, it is a variant GEP that carries its byte offset (AccessPath::setByteOffset): a
+ *   points-to analysis adds that offset to each object (SVFIR::getFieldsAtByteOffset), and makes
+ *   an object field-insensitive only when the offset does not lead to a field start in it.
+ * - Otherwise it is variant, which makes every object its base points to field-insensitive.
+ * Returns whether the GEP has one field.
+ */
+bool PAGBuilder::computeConstFirstIdxGepOffset(const llvm::GEPOperator* gep, AccessPath& ap)
+{
+    std::optional<RootedOffset> rooted = getRootedOffset(gep);
+    if (rooted && rooted->field)
+    {
+        std::optional<RootedOffset> base = getRootedOffset(gep->getPointerOperand());
+        assert(base && base->field && "a GEP with a field has a base with one");
+        ap.setFldIdx(*rooted->field - *base->field);
+        return true;
+    }
+    const DataLayout& dl = *getDataLayout(llvmModuleSet()->getMainLLVMModule());
+    llvm::APInt offset(dl.getIndexSizeInBits(gep->getPointerAddressSpace()), 0);
+    if (!gep->getType()->isVectorTy() && gep->accumulateConstantOffset(dl, offset) &&
+            offset.getSignificantBits() <= 32)
+    {
+        // A GEP whose source element type is an aggregate steps over whole elements with its
+        // first index; the field computeGepOffset gives it from the other indices is kept for
+        // objects whose layout is not known, as for any such GEP.
+        ap.setByteOffset(offset.getSExtValue(), gep->getSourceElementType()->isAggregateType());
+    }
+    return false;
 }
 
 /*!
@@ -754,6 +864,8 @@ void PAGBuilder::processCE(const Value* val)
             Type *pType = GEPOp.getSourceElementType();
             AccessPath ap(0, llvmModuleSet()->getSVFType(pType));
             bool constGep = computeGepOffset(gepce, ap);
+            if (hasNonZeroConstFirstIdx(&GEPOp))
+                constGep = computeConstFirstIdxGepOffset(&GEPOp, ap);
             // must invoke pag methods here, otherwise it will be a dead recursion cycle
             const Value* cval = getCurrentValue();
             const SVFBasicBlock* cbb = getCurrentBB();
@@ -1140,6 +1252,9 @@ void PAGBuilder::visitGetElementPtrInst(GetElementPtrInst &inst)
 
     AccessPath ap(0, llvmModuleSet()->getSVFType(inst.getSourceElementType()));
     bool constGep = computeGepOffset(&inst, ap);
+    const llvm::GEPOperator* gepOp = SVFUtil::cast<llvm::GEPOperator>(&inst);
+    if (hasNonZeroConstFirstIdx(gepOp))
+        constGep = computeConstFirstIdxGepOffset(gepOp, ap);
     if (constGep && ap.getConstantStructFldIdx() == 0 && !Options::ModelArrays())
     {
         const Type* baseObjType =

@@ -28,6 +28,7 @@
  */
 
 #include "Graphs/ConsG.h"
+#include <optional>
 #include "Graphs/GraphPrinter.h"
 #include "Util/GeneralType.h"
 #include "Util/Options.h"
@@ -124,7 +125,8 @@ void ConstraintGraph::buildCG()
     {
         GepStmt* edge = SVFUtil::cast<GepStmt>(*iter);
         if(edge->isVariantFieldGep())
-            addVariantGepCGEdge(edge->getRHSVarID(),edge->getLHSVarID());
+            addVariantGepCGEdge(edge->getRHSVarID(),edge->getLHSVarID(),
+                                edge->getAccessPath().hasByteOffset() ? &edge->getAccessPath() : nullptr);
         else
             addNormalGepCGEdge(edge->getRHSVarID(),edge->getLHSVarID(),edge->getAccessPath());
     }
@@ -268,14 +270,22 @@ NormalGepCGEdge*  ConstraintGraph::addNormalGepCGEdge(NodeID src, NodeID dst, co
 /*!
  * Add variant gep edge
  */
-VariantGepCGEdge* ConstraintGraph::addVariantGepCGEdge(NodeID src, NodeID dst)
+VariantGepCGEdge* ConstraintGraph::addVariantGepCGEdge(NodeID src, NodeID dst, const AccessPath* ap)
 {
     ConstraintNode* srcNode = getConstraintNode(src);
     ConstraintNode* dstNode = getConstraintNode(dst);
     if (hasEdge(srcNode, dstNode, ConstraintEdge::VariantGep))
+    {
+        // One edge stands for both GEPs; it keeps a byte offset only if both have the same one.
+        VariantGepCGEdge* vgep =
+            SVFUtil::cast<VariantGepCGEdge>(getEdge(srcNode, dstNode, ConstraintEdge::VariantGep));
+        if (vgep->hasByteOffset() && (!ap || !(vgep->getAccessPath() == *ap)))
+            vgep->clearByteOffset();
         return nullptr;
+    }
 
-    VariantGepCGEdge* edge = new VariantGepCGEdge(srcNode, dstNode, edgeIndex++);
+    VariantGepCGEdge* edge = ap ? new VariantGepCGEdge(srcNode, dstNode, *ap, edgeIndex++)
+                             : new VariantGepCGEdge(srcNode, dstNode, edgeIndex++);
 
     bool inserted = directEdgeSet.insert(edge).second;
     (void)inserted; // Suppress warning of unused variable under release build
@@ -363,8 +373,11 @@ void ConstraintGraph::reTargetDstOfEdge(ConstraintEdge* edge, ConstraintNode* ne
     }
     else if(VariantGepCGEdge* gep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge))
     {
+        std::optional<AccessPath> ap;
+        if (gep->hasByteOffset())
+            ap = gep->getAccessPath();
         removeDirectEdge(gep);
-        addVariantGepCGEdge(srcId,newDstNodeID);
+        addVariantGepCGEdge(srcId,newDstNodeID, ap ? &*ap : nullptr);
     }
     else if(AddrCGEdge* addr = SVFUtil::dyn_cast<AddrCGEdge>(edge))
     {
@@ -407,8 +420,11 @@ void ConstraintGraph::reTargetSrcOfEdge(ConstraintEdge* edge, ConstraintNode* ne
     }
     else if(VariantGepCGEdge* gep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge))
     {
+        std::optional<AccessPath> ap;
+        if (gep->hasByteOffset())
+            ap = gep->getAccessPath();
         removeDirectEdge(gep);
-        addVariantGepCGEdge(newSrcNodeID,dstId);
+        addVariantGepCGEdge(newSrcNodeID,dstId, ap ? &*ap : nullptr);
     }
     else if(AddrCGEdge* addr = SVFUtil::dyn_cast<AddrCGEdge>(edge))
     {
@@ -511,7 +527,12 @@ bool ConstraintGraph::moveInEdgesToRepNode(ConstraintNode* node, ConstraintNode*
         {
             // If the GEP is critical (i.e. may have a non-zero offset),
             // then it brings impact on field-sensitivity.
-            if (!isZeroOffsettedGepCGEdge(edge))
+            // A GEP with a constant byte offset is kept on the rep instead: an analysis applies
+            // it to each object the SCC points to (Andersen::expandSccByteGeps).
+            const VariantGepCGEdge* vgep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge);
+            if (vgep && vgep->hasByteOffset())
+                rep->addSccByteGep(vgep->getAccessPath());
+            else if (!isZeroOffsettedGepCGEdge(edge))
             {
                 criticalGepInsideSCC = true;
             }
@@ -570,7 +591,12 @@ bool ConstraintGraph::moveOutEdgesToRepNode(ConstraintNode*node, ConstraintNode*
         {
             // If the GEP is critical (i.e. may have a non-zero offset),
             // then it brings impact on field-sensitivity.
-            if (!isZeroOffsettedGepCGEdge(edge))
+            // A GEP with a constant byte offset is kept on the rep instead: an analysis applies
+            // it to each object the SCC points to (Andersen::expandSccByteGeps).
+            const VariantGepCGEdge* vgep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge);
+            if (vgep && vgep->hasByteOffset())
+                rep->addSccByteGep(vgep->getAccessPath());
+            else if (!isZeroOffsettedGepCGEdge(edge))
             {
                 criticalGepInsideSCC = true;
             }

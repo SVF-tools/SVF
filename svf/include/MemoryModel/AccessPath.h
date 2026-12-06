@@ -73,7 +73,10 @@ public:
     AccessPath(const AccessPath& ap)
         : fldIdx(ap.fldIdx),
           idxOperandPairs(ap.getIdxOperandPairVec()),
-          gepPointeeType(ap.gepSrcPointeeType())
+          gepPointeeType(ap.gepSrcPointeeType()),
+          byteOffset(ap.byteOffset),
+          hasByteOff(ap.hasByteOff),
+          keepFieldWithoutLayout(ap.keepFieldWithoutLayout)
     {
     }
 
@@ -88,12 +91,17 @@ public:
         fldIdx = rhs.fldIdx;
         idxOperandPairs = rhs.getIdxOperandPairVec();
         gepPointeeType = rhs.gepPointeeType;
+        byteOffset = rhs.byteOffset;
+        hasByteOff = rhs.hasByteOff;
+        keepFieldWithoutLayout = rhs.keepFieldWithoutLayout;
         return *this;
     }
     inline bool operator==(const AccessPath& rhs) const
     {
         return this->fldIdx == rhs.fldIdx &&
-               this->idxOperandPairs == rhs.idxOperandPairs && this->gepPointeeType == rhs.gepPointeeType;
+               this->idxOperandPairs == rhs.idxOperandPairs && this->gepPointeeType == rhs.gepPointeeType &&
+               this->hasByteOff == rhs.hasByteOff && this->byteOffset == rhs.byteOffset &&
+               this->keepFieldWithoutLayout == rhs.keepFieldWithoutLayout;
     }
     //@}
 
@@ -114,6 +122,37 @@ public:
     inline const SVFType* gepSrcPointeeType() const
     {
         return gepPointeeType;
+    }
+    //@}
+
+    /// A GEP whose field depends on the object its base points into. PAGBuilder gives a GEP
+    /// with a non-zero constant first index this access path when it cannot give it one field
+    /// (its GepStmt is then variant); a points-to analysis adds the byte offset to each object
+    /// the base points to (SVFIR::getFieldsAtByteOffset).
+    //@{
+    /// Whether this access path carries the constant byte offset its GEP adds to its base
+    inline bool hasByteOffset() const
+    {
+        return hasByteOff;
+    }
+    /// The constant byte offset the GEP adds to its base
+    inline APOffset getByteOffset() const
+    {
+        assert(hasByteOff && "no byte offset");
+        return byteOffset;
+    }
+    /// Whether fldIdx still applies to an object whose layout is not known. It does for a GEP
+    /// whose source element type is an aggregate: its first index steps over whole elements,
+    /// and SVF reads such a step as staying in the same field of an array of elements.
+    inline bool keepsFieldWithoutLayout() const
+    {
+        return keepFieldWithoutLayout;
+    }
+    inline void setByteOffset(APOffset offset, bool keepField)
+    {
+        byteOffset = offset;
+        hasByteOff = true;
+        keepFieldWithoutLayout = keepField;
     }
     //@}
 
@@ -185,6 +224,9 @@ private:
     const SVFType* gepPointeeType;   /// source element type in gep instruction,
     /// e.g., %f1 = getelementptr inbounds %struct.MyStruct, %struct.MyStruct* %arrayidx, i32 0, i32 0
     /// the source element type is %struct.MyStruct
+    APOffset byteOffset = 0;    ///< the constant byte offset of a GEP with hasByteOffset()
+    bool hasByteOff = false;    ///< whether byteOffset is set
+    bool keepFieldWithoutLayout = false;    ///< see keepsFieldWithoutLayout()
 };
 
 } // End namespace SVF

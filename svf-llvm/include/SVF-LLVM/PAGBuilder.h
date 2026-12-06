@@ -325,11 +325,25 @@ protected:
     /// Process constant expression
     void processCE(const Value* val);
 
-    /// Infer field index from byteoffset.
-    u32_t inferFieldIdxFromByteOffset(const llvm::GEPOperator* gepOp, DataLayout *dl, AccessPath& ap, APOffset idx);
-
     /// Compute offset of a gep instruction or gep constant expression
     bool computeGepOffset(const User *V, AccessPath& ap);
+
+    /// A pointer that is a stack or global object's start plus a constant byte offset below the
+    /// object's size
+    struct RootedOffset
+    {
+        const Value* root;  ///< a single-element AllocaInst or a GlobalVariable
+        u64_t offset;       ///< bytes from the object's start
+        /// the field of the object that a points-to analysis gives the pointer, or
+        /// std::nullopt when this is not known statically
+        std::optional<APOffset> field;
+    };
+    /// getRootedOffset's results; a pointer without one maps to std::nullopt
+    Map<const Value*, std::optional<RootedOffset>> rootedOffsets;
+    std::optional<RootedOffset> getRootedOffset(const Value* ptr);
+    std::optional<RootedOffset> computeRootedOffset(const Value* ptr);
+    /// Offset of a GEP whose first index is a non-zero constant; returns whether it is one field
+    bool computeConstFirstIdxGepOffset(const llvm::GEPOperator* gep, AccessPath& ap);
 
     /// Get the base value of (i8* src and i8* dst) for external argument (e.g. memcpy(i8* dst, i8* src, int size))
     const Value* getBaseValueForExtArg(const Value* V);

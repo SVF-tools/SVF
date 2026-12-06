@@ -1334,6 +1334,15 @@ SVFType* LLVMModuleSet::addSVFTypeInfo(const Type* T)
         auto svfst = new SVFStructType(id, fieldTypes, byteSize);
         if (st->hasName())
             svfst->setName(st->getName().str());
+        if (st->isSized())
+        {
+            const llvm::DataLayout& DL = getMainLLVMModule()->getDataLayout();
+            const llvm::StructLayout* sl = DL.getStructLayout(const_cast<StructType*>(st));
+            std::vector<u32_t> offsets;
+            for (u32_t i = 0; i < st->getNumElements(); ++i)
+                offsets.push_back(sl->getElementOffset(i).getFixedValue());
+            svfst->setFieldByteOffsets(std::move(offsets));
+        }
         svftype = svfst;
     }
     else if (const auto at = SVFUtil::dyn_cast<ArrayType>(T))

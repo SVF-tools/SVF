@@ -358,6 +358,8 @@ protected:
     /// Collapse a field object into its base for field insensitive analysis
     //@{
     virtual void collapsePWCNode(NodeID nodeId);
+    /// Apply the GEPs with a constant byte offset that were inside the SCC a node represents
+    bool expandSccByteGeps(NodeID nodeId);
     void collapseFields();
     bool collapseNodePts(NodeID nodeId);
     bool collapseField(NodeID nodeId);

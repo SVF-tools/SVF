@@ -163,7 +163,16 @@ CxtPtSet ContextDDA::processGepPts(const GepSVFGNode* gep, const CxtPtSet& srcPt
         else
         {
             const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep->getSVFStmt());
-            if (gepStmt->isVariantFieldGep())
+            Set<APOffset> fields;
+            if (gepStmt->isVariantFieldGep() && gepStmt->getAccessPath().hasByteOffset() &&
+                    !isFieldInsensitive(ptd.get_id()) &&
+                    _pag->getFieldsAtByteOffset(ptd.get_id(), gepStmt->getAccessPath(), fields))
+            {
+                // A constant byte offset gives the fields of the object
+                for (APOffset field : fields)
+                    tmpDstPts.set(CxtVar(ptd.get_cond(), getGepObjVar(_pag->getBaseObjVarID(ptd.get_id()), field)));
+            }
+            else if (gepStmt->isVariantFieldGep())
             {
                 setObjFieldInsensitive(ptd.get_id());
                 CxtVar var(ptd.get_cond(),getFIObjVar(ptd.get_id()));

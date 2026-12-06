@@ -178,7 +178,9 @@ public:
     CopyCGEdge* addCopyCGEdge(NodeID src, NodeID dst);
     /// Add Gep edge
     NormalGepCGEdge* addNormalGepCGEdge(NodeID src, NodeID dst, const AccessPath& ap);
-    VariantGepCGEdge* addVariantGepCGEdge(NodeID src, NodeID dst);
+    /// Add a variant GEP edge; ap, when given, is the access path of a GEP with a constant byte
+    /// offset (AccessPath::hasByteOffset)
+    VariantGepCGEdge* addVariantGepCGEdge(NodeID src, NodeID dst, const AccessPath* ap = nullptr);
     /// Add Load edge
     LoadCGEdge* addLoadCGEdge(NodeID src, NodeID dst);
     /// Add Store edge

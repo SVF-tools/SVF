@@ -95,6 +95,7 @@ void CFLBase::buildCFLGraph()
             graph = cflGraphBuilder.buildBiPEGgraph(consCG, grammarBase->getStartKind(), grammarBase, pag);
         else
             graph = cflGraphBuilder.buildBigraph(consCG, grammarBase->getStartKind(), grammarBase);
+        byteGepChains = cflGraphBuilder.getByteGepChains();
         delete consCG;
     }
     else

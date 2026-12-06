@@ -508,11 +508,21 @@ bool FlowSensitive::processGep(const GepSVFGNode* edge)
     const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(edge->getSVFStmt());
     if (gepStmt->isVariantFieldGep())
     {
+        const AccessPath& ap = gepStmt->getAccessPath();
         for (NodeID o : srcPts)
         {
             if (isBlkObjOrConstantObj(o))
             {
                 tmpDstPts.set(o);
+                continue;
+            }
+
+            // A constant byte offset may give the fields of the object
+            Set<APOffset> fields;
+            if (ap.hasByteOffset() && !isFieldInsensitive(o) && pag->getFieldsAtByteOffset(o, ap, fields))
+            {
+                for (APOffset field : fields)
+                    tmpDstPts.set(getGepObjVar(pag->getBaseObjVarID(o), field));
                 continue;
             }
 
