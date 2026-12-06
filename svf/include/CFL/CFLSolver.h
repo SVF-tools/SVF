@@ -269,7 +269,6 @@ public:
 
     POCRSolver(CFLGraph* _graph, CFGrammar* _grammar) : CFLSolver(_graph, _grammar)
     {
-        buildCFLData();
     }
     /// Destructor
     virtual ~POCRSolver()
