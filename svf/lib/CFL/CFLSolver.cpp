@@ -191,6 +191,10 @@ void POCRSolver::processCFLEdge(const CFLEdge* Y_edge)
 
 void POCRSolver::initialize()
 {
+    /// Edges added to the graph since the last solve (CFLAlias::solve adds edges between solves)
+    /// enter succMap and predMap
+    buildCFLData();
+
     for(auto edge : graph->getCFLEdges())
     {
         pushIntoWorklist(edge);
@@ -283,6 +287,10 @@ void POCRHybridSolver::processCFLEdge(const CFLEdge* Y_edge)
 
 void POCRHybridSolver::initialize()
 {
+    /// Edges added to the graph since the last solve (CFLAlias::solve adds edges between solves)
+    /// enter succMap and predMap
+    buildCFLData();
+
     for(auto edge : graph->getCFLEdges())
     {
         pushIntoWorklist(edge);
