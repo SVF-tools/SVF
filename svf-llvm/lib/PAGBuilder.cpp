@@ -394,8 +394,7 @@ void PAGBuilder::initialiseBaseObjVars()
                 icfgNode = llvmModuleSet()->getICFGNode(inst);
         }
 
-        ObjTypeInfo *oti = SVFUtil::isa<Function>(llvmValue) ?
-            nullptr : SymbolTableBuilder::createObjTypeInfo(llvmValue);
+        ObjTypeInfo *oti = SymbolTableBuilder::createObjTypeInfo(llvmValue);
 
         // Check if the value is a function and add a function object node
         if (SVFUtil::dyn_cast<Function>(llvmValue))
