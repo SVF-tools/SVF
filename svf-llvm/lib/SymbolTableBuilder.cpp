@@ -587,28 +587,17 @@ const Type* SymbolTableBuilder::inferObjType(const Value *startValue)
  */
 const Type* SymbolTableBuilder::inferTypeOfHeapObjOrStaticObj(const Instruction *inst)
 {
-    const Value* startValue = inst;
-    const PointerType *originalPType = SVFUtil::dyn_cast<PointerType>(inst->getType());
     const Type* inferedType = nullptr;
-    assert(originalPType && "empty type?");
     if(LLVMUtil::isHeapAllocExtCallViaRet(inst))
     {
-        if(const Value* v = getFirstUseViaCastInst(inst))
-        {
-            if (const PointerType *newTy = SVFUtil::dyn_cast<PointerType>(v->getType()))
-            {
-                originalPType = newTy;
-            }
-        }
-        inferedType = inferObjType(startValue);
+        inferedType = inferObjType(inst);
     }
     else if(LLVMUtil::isHeapAllocExtCallViaArg(inst))
     {
         const CallBase* cs = LLVMUtil::getLLVMCallSite(inst);
         u32_t arg_pos = LLVMUtil::getHeapAllocHoldingArgPosition(cs->getCalledFunction());
         const Value* arg = cs->getArgOperand(arg_pos);
-        originalPType = SVFUtil::dyn_cast<PointerType>(arg->getType());
-        inferedType = inferObjType(startValue = arg);
+        inferedType = inferObjType(arg);
     }
     else
     {
