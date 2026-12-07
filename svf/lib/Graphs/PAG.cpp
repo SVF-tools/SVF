@@ -544,6 +544,161 @@ NodeID PAG::getGepObjVar(const BaseObjVar* baseObj, const APOffset& apOffset)
 
 }
 
+std::optional<APOffset> PAG::getFieldAtByteOffset(const SVFType* type, APOffset offset)
+{
+    APOffset field = 0;
+    while (true)
+    {
+        if (offset < 0 || offset >= (APOffset)type->getByteSize())
+            return std::nullopt;
+        if (const SVFStructType* st = SVFUtil::dyn_cast<SVFStructType>(type))
+        {
+            const std::vector<const SVFType*>& fieldTypes = st->getFieldTypes();
+            const std::vector<u32_t>& offsets = st->getFieldByteOffsets();
+            if (fieldTypes.empty() || offsets.size() != fieldTypes.size())
+                return std::nullopt;
+            // The last field that starts at or before the offset, as
+            // StructLayout::getElementContainingOffset finds it
+            u32_t idx = 0;
+            for (u32_t i = 0; i < offsets.size() && (APOffset)offsets[i] <= offset; ++i)
+                idx = i;
+            if (offset - offsets[idx] >= (APOffset)fieldTypes[idx]->getByteSize())
+                return std::nullopt;
+            field += getFlattenedElemIdx(st, idx);
+            offset -= offsets[idx];
+            type = fieldTypes[idx];
+        }
+        else if (const SVFArrayType* at = SVFUtil::dyn_cast<SVFArrayType>(type))
+        {
+            const SVFType* elemTy = at->getTypeOfElement();
+            if (!elemTy || elemTy->getByteSize() == 0)
+                return std::nullopt;
+            APOffset idx = offset / elemTy->getByteSize();
+            field += getFlattenedElemIdx(at, idx);
+            offset -= idx * elemTy->getByteSize();
+            type = elemTy;
+        }
+        else
+        {
+            if (offset != 0)
+                return std::nullopt;
+            return field;
+        }
+    }
+}
+
+/*!
+ * Byte offsets, from start, of every instance of the field with flattened index `field` in
+ * type: one for a field outside arrays, one per element of each enclosing array otherwise.
+ */
+bool PAG::collectFieldPositions(const SVFType* type, APOffset field, APOffset start,
+                                std::vector<APOffset>& positions)
+{
+    // An object with more instances of one field than this is handled as one whose layout is not
+    // known, which keeps the cost of a GEP bounded.
+    const size_t maxPositions = 256;
+    if (const SVFStructType* st = SVFUtil::dyn_cast<SVFStructType>(type))
+    {
+        const std::vector<const SVFType*>& fieldTypes = st->getFieldTypes();
+        const std::vector<u32_t>& offsets = st->getFieldByteOffsets();
+        if (fieldTypes.empty() || offsets.size() != fieldTypes.size())
+            return false;
+        for (u32_t i = 0; i < fieldTypes.size(); ++i)
+        {
+            APOffset first = getFlattenedElemIdx(st, i);
+            APOffset count = getNumOfFlattenElements(fieldTypes[i]);
+            if (field >= first && field < first + count)
+                return collectFieldPositions(fieldTypes[i], field - first, start + offsets[i], positions);
+        }
+        return false;
+    }
+    else if (const SVFArrayType* at = SVFUtil::dyn_cast<SVFArrayType>(type))
+    {
+        const SVFType* elemTy = at->getTypeOfElement();
+        if (!elemTy || elemTy->getByteSize() == 0)
+            return false;
+        u32_t numOfElems = at->getByteSize() / elemTy->getByteSize();
+        APOffset count = getNumOfFlattenElements(elemTy);
+        bool found = false;
+        for (u32_t j = 0; j < numOfElems; ++j)
+        {
+            APOffset first = getFlattenedElemIdx(at, j);
+            if (field < first || field >= first + count)
+                continue;
+            if (!collectFieldPositions(elemTy, field - first, start + j * elemTy->getByteSize(), positions) ||
+                    positions.size() > maxPositions)
+                return false;
+            found = true;
+        }
+        return found;
+    }
+    else
+    {
+        if (field != 0)
+            return false;
+        positions.push_back(start);
+        return true;
+    }
+}
+
+bool PAG::getFieldPositions(const SVFType* type, APOffset field, std::vector<APOffset>& positions)
+{
+    GepOffset key = std::make_pair(type->getId(), field);
+    auto it = fieldPositionMap.find(key);
+    if (it == fieldPositionMap.end())
+    {
+        std::vector<APOffset> found;
+        if (!collectFieldPositions(type, field, 0, found))
+            found.clear();
+        it = fieldPositionMap.emplace(key, std::move(found)).first;
+    }
+    positions = it->second;
+    return !positions.empty();
+}
+
+bool PAG::getFieldsAtByteOffset(NodeID obj, const AccessPath& ap, Set<APOffset>& fields)
+{
+    APOffset field = 0;
+    if (const GepObjVar* gepObj = SVFUtil::dyn_cast<GepObjVar>(getSVFVar(obj)))
+        field = gepObj->getConstantFieldIdx();
+    return getFieldsAtByteOffset(getBaseObject(obj), field, ap, fields);
+}
+
+bool PAG::getFieldsAtByteOffset(const BaseObjVar* baseObj, APOffset field, const AccessPath& ap,
+                                Set<APOffset>& fields)
+{
+    assert(ap.hasByteOffset() && "not a GEP with a byte offset");
+    if (SVFUtil::isa<StackObjVar, GlobalObjVar>(baseObj))
+    {
+        // A pointer to a field points to one of its instances. The offset is added modulo the
+        // size of the object's type: a defined access lies inside the object, so a pointer
+        // outside it is accessed only after arithmetic brings it back, and modular sums keep
+        // the position it comes back to. One past the end of an array (the end of a loop over
+        // it) is thus its first element, and an object of an array allocation (alloca T, N) is
+        // laid out as N copies of T.
+        // The object's field indices must not have been reduced (PAGBase::getModulusOffset).
+        const SVFType* type = baseObj->getType();
+        APOffset size = type->getByteSize();
+        std::vector<APOffset> positions;
+        if (size <= 0 || baseObj->getMaxFieldOffsetLimit() < getNumOfFlattenElements(type) ||
+                !getFieldPositions(type, field, positions))
+            return false;
+        for (APOffset position : positions)
+        {
+            APOffset target = (position + ap.getByteOffset() % size + size) % size;
+            std::optional<APOffset> targetField = getFieldAtByteOffset(type, target);
+            if (!targetField)
+                return false;
+            fields.insert(*targetField);
+        }
+        return true;
+    }
+    if (!ap.keepsFieldWithoutLayout())
+        return false;
+    fields.insert(field + ap.getConstantStructFldIdx());
+    return true;
+}
+
 NodeID PAG::addGepObjNode(GepObjVar* gepObj, NodeID base, const APOffset& apOffset)
 {
     assert(0==GepObjVarMap.count(std::make_pair(base, apOffset))

@@ -416,6 +416,9 @@ private:
     /// @brief Field for printing & debugging
     std::string name;
     std::vector<const SVFType*> fields;
+    /// Byte offset of each field from the start of the struct, as the data layout gives it;
+    /// empty when not known
+    std::vector<u32_t> fieldByteOffsets;
 
 public:
     SVFStructType(u32_t i, std::vector<const SVFType *> &f, u32_t byteSize = 1) :
@@ -447,6 +450,17 @@ public:
     const std::vector<const SVFType*>& getFieldTypes() const
     {
         return fields;
+    }
+
+    /// Byte offset of each field (one per field type), or empty when not known
+    const std::vector<u32_t>& getFieldByteOffsets() const
+    {
+        return fieldByteOffsets;
+    }
+
+    void setFieldByteOffsets(std::vector<u32_t> offsets)
+    {
+        fieldByteOffsets = std::move(offsets);
     }
 
 };

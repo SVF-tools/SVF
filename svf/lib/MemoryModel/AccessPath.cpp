@@ -289,6 +289,12 @@ bool AccessPath::operator< (const AccessPath& rhs) const
 {
     if (fldIdx != rhs.fldIdx)
         return (fldIdx < rhs.fldIdx);
+    else if (hasByteOff != rhs.hasByteOff)
+        return hasByteOff < rhs.hasByteOff;
+    else if (hasByteOff && byteOffset != rhs.byteOffset)
+        return byteOffset < rhs.byteOffset;
+    else if (keepFieldWithoutLayout != rhs.keepFieldWithoutLayout)
+        return keepFieldWithoutLayout < rhs.keepFieldWithoutLayout;
     else
     {
         const IdxOperandPairs& pairVec = getIdxOperandPairVec();
@@ -337,6 +343,8 @@ std::string AccessPath::dump() const
     std::stringstream rawstr(str);
 
     rawstr << "AccessPath\tField_Index: " << getConstantStructFldIdx();
+    if (hasByteOff)
+        rawstr << ",\tByte_Offset: " << byteOffset;
     rawstr << ",\tNum-Stride: {";
     const IdxOperandPairs& vec = getIdxOperandPairVec();
     IdxOperandPairs::const_iterator it = vec.begin();

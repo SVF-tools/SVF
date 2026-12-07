@@ -286,11 +286,18 @@ CFLGraph* AliasCFLGraphBuilder::buildBigraph(ConstraintGraph *graph, Kind startK
         CFLNode* node = new CFLNode((*it).first);
         cflGraph->addCFLNode((*it).first, node);
     }
+    computeGepChains(graph);
     for(auto it = graph->begin(); it!= graph->end(); it++)
     {
         ConstraintNode* node = (*it).second;
         for(ConstraintEdge* edge : node->getOutEdges())
         {
+            const VariantGepCGEdge* vGepEdge = SVFUtil::dyn_cast<VariantGepCGEdge>(edge);
+            if (vGepEdge && vGepEdge->hasByteOffset())
+            {
+                /// A constant byte offset: CFLAlias connects the GEP for each object while solving
+                continue;
+            }
             CFGrammar::Kind edgeLabel = edge->getEdgeKind();
             // Need to get the offset from the Const Edge
             // The offset present edge is only from Normal Gep CG at moment
@@ -315,6 +322,7 @@ CFLGraph* AliasCFLGraphBuilder::buildBigraph(ConstraintGraph *graph, Kind startK
             }
         }
     }
+    addByteGepLabels(graph, PAG::getPAG());
     return cflGraph;
 }
 
@@ -328,6 +336,7 @@ CFLGraph* AliasCFLGraphBuilder::buildBiPEGgraph(ConstraintGraph *graph, Kind sta
         CFLNode* node = new CFLNode((*it).first);
         cflGraph->addCFLNode((*it).first, node);
     }
+    computeGepChains(graph);
     for(auto it = graph->begin(); it!= graph->end(); it++)
     {
         ConstraintNode* node = (*it).second;
@@ -402,6 +411,12 @@ CFLGraph* AliasCFLGraphBuilder::buildBiPEGgraph(ConstraintGraph *graph, Kind sta
             }
             else if ( edge->getEdgeKind() == ConstraintEdge::VariantGep)
             {
+                const VariantGepCGEdge* vGepEdge = SVFUtil::cast<VariantGepCGEdge>(edge);
+                if (vGepEdge->hasByteOffset())
+                {
+                    /// A constant byte offset: CFLAlias connects the GEP for each object while solving
+                    continue;
+                }
                 /// Handle VGep normalize to Normal Gep by connecting all geps' srcs to vgep dest
                 /// Example: In Test Case: Ctest field-ptr-arith-varIdx.c.bc
                 /// BFS Search the 8 LEVEL up to find the ValueNode, and the number of level search is arbitrary
@@ -435,6 +450,7 @@ CFLGraph* AliasCFLGraphBuilder::buildBiPEGgraph(ConstraintGraph *graph, Kind sta
             }
         }
     }
+    addByteGepLabels(graph, pag);
     return cflGraph;
 }
 
@@ -455,6 +471,137 @@ void AliasCFLGraphBuilder::AliasCFLGraphBuilder::connectVGep(CFLGraph *cflGraph,
         connectVGep(cflGraph, graph, (*eit)->getSrcNode(), dst, level, pag);
     }
     return;
+}
+
+/*!
+ * A GEP with a constant byte offset (AccessPath::hasByteOffset) moves a pointer to the field at
+ * that offset in each object it points into, which a points-to analysis finds object by object
+ * (PAG::getFieldsAtByteOffset). A node whose chain has such a GEP gets no GEP edge: it is kept
+ * in byteGepChains, and CFLAlias connects it to the objects its root points to while solving.
+ *
+ * GEPs are followed back through nodes with one direct in-edge, which a GEP defines.
+ */
+void AliasCFLGraphBuilder::computeGepChains(ConstraintGraph* graph)
+{
+    gepChains.clear();
+    byteGepChains.clear();
+    auto findChain = [this](NodeID id) -> const GepChain*
+    {
+        auto it = gepChains.find(id);
+        if (it != gepChains.end())
+            return &it->second;
+        it = byteGepChains.find(id);
+        return it != byteGepChains.end() ? &it->second : nullptr;
+    };
+    for (auto it = graph->begin(); it != graph->end(); ++it)
+    {
+        // The GEPs that define the node, last first, back to the root or a node already done
+        std::vector<ConstraintEdge*> edges;
+        Set<NodeID> seen;
+        ConstraintNode* node = it->second;
+        while (!findChain(node->getId()) && seen.insert(node->getId()).second &&
+                node->getDirectInEdges().size() == 1)
+        {
+            ConstraintEdge* edge = *node->getDirectInEdges().begin();
+            const VariantGepCGEdge* vGep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge);
+            if (!SVFUtil::isa<NormalGepCGEdge>(edge) && !(vGep && vGep->hasByteOffset()))
+                break;
+            edges.push_back(edge);
+            node = edge->getSrcNode();
+        }
+        for (auto eit = edges.rbegin(); eit != edges.rend(); ++eit)
+        {
+            ConstraintEdge* edge = *eit;
+            const GepChain* base = findChain(edge->getSrcID());
+            GepChain chain = base ? *base : GepChain{edge->getSrcID(), {}, 0};
+            if (const NormalGepCGEdge* nGep = SVFUtil::dyn_cast<NormalGepCGEdge>(edge))
+                chain.sum += nGep->getConstantFieldIdx();
+            else
+            {
+                chain.byteGeps.emplace_back(chain.sum, SVFUtil::cast<VariantGepCGEdge>(edge)->getAccessPath());
+                chain.sum = 0;
+            }
+            if (chain.byteGeps.empty())
+                gepChains.emplace(edge->getDstID(), chain);
+            else
+                byteGepChains.emplace(edge->getDstID(), chain);
+        }
+    }
+}
+
+std::optional<Set<APOffset>> AliasCFLGraphBuilder::GepChain::getFields(PAG* pag, const BaseObjVar* obj, APOffset field) const
+{
+    Set<APOffset> fields = {field};
+    for (const auto& byteGep : byteGeps)
+    {
+        Set<APOffset> next;
+        for (APOffset f : fields)
+        {
+            if (f + byteGep.first < 0 || !pag->getFieldsAtByteOffset(obj, f + byteGep.first, byteGep.second, next))
+                return std::nullopt;
+        }
+        fields = std::move(next);
+    }
+    Set<APOffset> result;
+    for (APOffset f : fields)
+    {
+        if (f + sum < 0)
+            return std::nullopt;
+        result.insert(f + sum);
+    }
+    return result;
+}
+
+/*!
+ * The grammar's productions are instantiated for the field labels registered while the graph is
+ * built (CFGNormalizer::fillAttribute), so a label that only an edge added while solving carries
+ * would match no production. Registers every label that a chain of byteGepChains gives for some
+ * field of some stack or global object type, and 0 and 1, which the grammar names. An object of
+ * another kind has no layout; CFLAlias handles a field a chain gives it that no label stands for
+ * as it handles a field-insensitive object.
+ */
+void AliasCFLGraphBuilder::addByteGepLabels(ConstraintGraph* graph, PAG* pag)
+{
+    if (byteGepChains.empty())
+        return;
+    addGepAttribute(0);
+    addGepAttribute(1);
+    // Chains with the same offsets give the same fields, and so do objects of the same type
+    OrderedSet<std::pair<std::vector<std::pair<APOffset, AccessPath>>, APOffset>> offsets;
+    std::vector<const GepChain*> chains;
+    for (const auto& item : byteGepChains)
+    {
+        if (offsets.insert(std::make_pair(item.second.byteGeps, item.second.sum)).second)
+            chains.push_back(&item.second);
+    }
+    Set<const SVFType*> types;
+    for (auto it = graph->begin(); it != graph->end(); ++it)
+    {
+        const BaseObjVar* obj = SVFUtil::dyn_cast<BaseObjVar>(pag->getGNode(it->first));
+        if (!obj || !SVFUtil::isa<StackObjVar, GlobalObjVar>(obj) || !obj->getType() ||
+                !types.insert(obj->getType()).second)
+            continue;
+        u32_t numOfFields = pag->getNumOfFlattenElements(obj->getType());
+        for (u32_t field = 0; field < numOfFields; ++field)
+        {
+            for (const GepChain* chain : chains)
+            {
+                if (std::optional<Set<APOffset>> fields = chain->getFields(pag, obj, field))
+                {
+                    for (APOffset f : *fields)
+                        addGepAttribute(f);
+                }
+            }
+        }
+    }
+}
+
+void AliasCFLGraphBuilder::addGepAttribute(CFGrammar::Attribute attri)
+{
+    addAttribute(ConstraintEdge::NormalGep, attri);
+    std::string barLabel = kindToLabelMap[ConstraintEdge::NormalGep];
+    barLabel.append("bar");
+    addAttribute(labelToKindMap[barLabel], attri);
 }
 
 void AliasCFLGraphBuilder::addBiCFLEdge(CFLGraph *cflGraph,  ConstraintNode* src, ConstraintNode* dst, CFGrammar::Kind kind)

@@ -34,6 +34,7 @@
 #include "Graphs/PAGBase.h"
 #include "Util/GeneralType.h"
 #include "Util/SVFUtil.h"
+#include <optional>
 
 namespace SVF
 {
@@ -84,6 +85,9 @@ private:
     GepValueVarMap GepValObjMap;	///< Map a pair<base,off> to a gep value node id
     TypeLocSetsMap typeLocSetsMap;	///< Map an arg to its base SVFType* and all its field location sets
     OffsetToGepVarMap GepObjVarMap;	///< Map a pair<base,off> to a gep obj node id
+    /// Map a pair<type id, field> to the byte offsets of the field's instances in the type, empty
+    /// when they are not known (see getFieldPositions)
+    Map<GepOffset, std::vector<APOffset>> fieldPositionMap;
     MemObjToFieldsMap memToFieldsMap;	///< Map a mem object id to all its fields
     NodeSet constantObjs;	///< Constant objects and their fields, recorded when each object node is added
     SVFStmtSet globSVFStmtSet;	///< Global PAGEdges without control flow information
@@ -520,6 +524,29 @@ public:
     NodeID getGepObjVar(const BaseObjVar* baseObj, const APOffset& ap);
     /// Get a field obj PAG node according to a mem obj and a given offset
     NodeID getGepObjVar(NodeID id, const APOffset& ap) ;
+
+    /// GEPs with a constant byte offset (AccessPath::hasByteOffset)
+    //@{
+    /// Flattened index of the field that starts at a byte offset in a type, descending structs
+    /// and arrays as the field indices of GEPs do; std::nullopt when the offset is inside a
+    /// field, in padding or outside the type, or when the type's layout is not known. For
+    /// %S = type { i64, [2 x { ptr, ptr }] } with arrays collapsed, offset 8 is field 1, offset
+    /// 32 (element 1, second pointer) is field 2, and offset 4 has no field.
+    std::optional<APOffset> getFieldAtByteOffset(const SVFType* type, APOffset offset);
+    /// The fields that a GEP with access path ap gives a pointer to obj (an object or a field of
+    /// one), as field indices of obj's base object, added to fields. A stack or global object is
+    /// laid out as its type: the GEP adds its byte offset, modulo the type's size, to each
+    /// instance of obj's field. The layout of any other object is not known, so a GEP whose
+    /// access path keeps its field (AccessPath::keepsFieldWithoutLayout) adds ap's field index,
+    /// as a GEP without a byte offset does. Returns false when the object has to be made
+    /// field-insensitive instead: an offset is not the start of a field, or the GEP has no
+    /// field to keep.
+    bool getFieldsAtByteOffset(NodeID obj, const AccessPath& ap, Set<APOffset>& fields);
+    /// The same for a pointer to field `field` of baseObj, for an analysis that represents
+    /// fields without field objects (CFL alias analysis)
+    bool getFieldsAtByteOffset(const BaseObjVar* baseObj, APOffset field, const AccessPath& ap,
+                               Set<APOffset>& fields);
+    //@}
     /// Get a field-insensitive obj PAG node according to a mem obj
     //@{
     inline NodeID getFIObjVar(const BaseObjVar* obj) const
@@ -792,6 +819,12 @@ private:
 
     /// Add a temp field value node, this method can only invoked by getGepValVar
     NodeID addGepValNode(NodeID curInst, const ValVar* base, const AccessPath& ap, NodeID i, const SVFType* type, const ICFGNode* node);
+    /// Byte offsets of the instances of a field in a type (getFieldsAtByteOffset); false when
+    /// they are not known or too many
+    bool getFieldPositions(const SVFType* type, APOffset field, std::vector<APOffset>& positions);
+    bool collectFieldPositions(const SVFType* type, APOffset field, APOffset start,
+                               std::vector<APOffset>& positions);
+
     /// Add a field obj node, this method can only invoked by getGepObjVar
     NodeID addGepObjNode(const BaseObjVar* baseObj, const APOffset& apOffset, const NodeID gepId);
     /// Add a field-insensitive node, this method can only invoked by getFIGepObjNode

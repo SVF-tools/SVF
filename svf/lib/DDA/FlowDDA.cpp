@@ -149,7 +149,15 @@ PointsTo FlowDDA::processGepPts(const GepSVFGNode* gep, const PointsTo& srcPts)
         else
         {
             const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep->getSVFStmt());
-            if (gepStmt->isVariantFieldGep())
+            Set<APOffset> fields;
+            if (gepStmt->isVariantFieldGep() && gepStmt->getAccessPath().hasByteOffset() &&
+                    !isFieldInsensitive(ptd) && _pag->getFieldsAtByteOffset(ptd, gepStmt->getAccessPath(), fields))
+            {
+                // A constant byte offset gives the fields of the object
+                for (APOffset field : fields)
+                    tmpDstPts.set(getGepObjVar(_pag->getBaseObjVarID(ptd), field));
+            }
+            else if (gepStmt->isVariantFieldGep())
             {
                 setObjFieldInsensitive(ptd);
                 tmpDstPts.set(getFIObjVar(ptd));

@@ -34,6 +34,7 @@
 #include "Graphs/CFLGraph.h"
 #include "Graphs/SVFG.h"
 #include "Util/GeneralType.h"
+#include <optional>
 
 namespace SVF
 {
@@ -122,12 +123,40 @@ class AliasCFLGraphBuilder :
     public CFLGraphBuilder
 {
 public:
+    /// A node defined by a chain of GEPs: the node the chain starts from and the GEPs' offsets
+    struct GepChain
+    {
+        NodeID root;    ///< the first node of the chain that no GEP defines
+        /// The chain's GEPs with a constant byte offset (AccessPath::hasByteOffset), in order,
+        /// each with the sum of the field indices of the normal GEPs between it and the
+        /// previous one, or the root
+        std::vector<std::pair<APOffset, AccessPath>> byteGeps;
+        APOffset sum;   ///< the sum of the field indices of the normal GEPs after the last byte GEP
+
+        /// The fields of obj that the chain's node points to when the root points to field
+        /// `field` of obj: a normal GEP adds its field index, and a byte GEP gives the fields
+        /// PAG::getFieldsAtByteOffset gives, as the points-to analyses resolve it. std::nullopt
+        /// when a byte GEP gives no field, and an analysis makes obj field-insensitive instead.
+        /// For struct S { int *p; int *q; } s, the chain (char *)r + 8 gives field 1 of s for
+        /// field 0, and ((struct S *)((char *)r - 8))->q gives field 1 for field 1.
+        std::optional<Set<APOffset>> getFields(PAG* pag, const BaseObjVar* obj, APOffset field) const;
+    };
+    /// Nodes defined by a chain with a byte GEP, whose fields depend on the objects its root
+    /// points to; CFLAlias connects them while solving (CFLAlias::updateByteGeps)
+    typedef Map<NodeID, GepChain> GepChainMap;
+
     /// Builds a bidirectional CFL graph by copying nodes and edges from a const graph that inherits from GenericGraph
     CFLGraph* buildBigraph(ConstraintGraph *graph, Kind startKind, GrammarBase *grammar);
 
     /// Builds a bidirectional CFL graph by copying nodes and edges from any graph that inherits from GenericGraph
     /// Transfers Load and Store to copy edge and address edge to construct PEG style CFLGraph
     CFLGraph* buildBiPEGgraph(ConstraintGraph *graph, Kind startKind, GrammarBase *grammar, PAG* pag);
+
+    /// The nodes of the last built graph defined by a chain with a byte GEP
+    inline const GepChainMap& getByteGepChains() const
+    {
+        return byteGepChains;
+    }
 
 private:
     /// Connects VGep (Variable GEP)
@@ -138,6 +167,17 @@ private:
 
     /// Adds bidirectional GEP edges with attributes
     void addBiGepCFLEdge(CFLGraph *cflGraph,  ConstraintNode* src, ConstraintNode* dst, CFGrammar::Attribute attri);
+
+    /// The chain of GEPs that defines a node, if a GEP does and none of them has a byte offset
+    GepChainMap gepChains;
+    /// The chain of GEPs that defines a node, if one of them has a byte offset
+    GepChainMap byteGepChains;
+    /// Computes gepChains and byteGepChains for a constraint graph
+    void computeGepChains(ConstraintGraph* graph);
+    /// Registers the field labels that CFLAlias may give the nodes of byteGepChains
+    void addByteGepLabels(ConstraintGraph* graph, PAG* pag);
+    /// Registers a field label for GEP edges and their reverse
+    void addGepAttribute(CFGrammar::Attribute attri);
 };
 
 /// VFCFLGraphBuilder: a CFLGraphBuilder specialized for handling value-flow

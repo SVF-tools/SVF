@@ -653,17 +653,30 @@ bool Andersen::processGepPts(const PointsTo& pts, const GepCGEdge* edge)
     numOfProcessedGep++;
 
     PointsTo tmpDstPts;
-    if (SVFUtil::isa<VariantGepCGEdge>(edge))
+    if (const VariantGepCGEdge* variantGepEdge = SVFUtil::dyn_cast<VariantGepCGEdge>(edge))
     {
         // If a pointer is connected by a variant gep edge,
         // then set this memory object to be field insensitive,
-        // unless the object is a black hole/constant.
+        // unless the object is a black hole/constant,
+        // or the gep has a constant byte offset that gives the fields of the object.
         for (NodeID o : pts)
         {
             if (consCG->isBlkObjOrConstantObj(o))
             {
                 tmpDstPts.set(o);
                 continue;
+            }
+
+            if (variantGepEdge->hasByteOffset() && !isFieldInsensitive(o))
+            {
+                Set<APOffset> fields;
+                if (pag->getFieldsAtByteOffset(o, variantGepEdge->getAccessPath(), fields))
+                {
+                    NodeID baseId = consCG->getBaseObjVarID(o);
+                    for (APOffset field : fields)
+                        tmpDstPts.set(consCG->getGepObjVar(baseId, field));
+                    continue;
+                }
             }
 
             if (!isFieldInsensitive(o))
@@ -719,6 +732,56 @@ void Andersen::collapsePWCNode(NodeID nodeId)
     // before, in this case, we may need to re-do the analysis.
     if (consCG->isPWCNode(nodeId) && collapseNodePts(nodeId))
         reanalyze = true;
+    if (expandSccByteGeps(nodeId))
+        reanalyze = true;
+}
+
+/*!
+ * A GEP with a constant byte offset inside an SCC is removed when the SCC is merged
+ * (ConstraintGraph::moveEdgesToRepNode), and its access path is kept on the rep node: a pointer
+ * of the SCC may be offset by it any number of times. Each object the rep points to gets the
+ * fields so reached (SVFIR::getFieldsAtByteOffset), or is made field-insensitive when one of
+ * them is not a field. Returns whether an object was made field-insensitive, which may change
+ * points-to sets already propagated.
+ */
+bool Andersen::expandSccByteGeps(NodeID nodeId)
+{
+    const std::vector<AccessPath>& byteGeps = consCG->getConstraintNode(nodeId)->getSccByteGeps();
+    if (byteGeps.empty())
+        return false;
+    bool collapsed = false;
+    bool added = false;
+    PointsTo worklist = getPts(nodeId);
+    while (!worklist.empty())
+    {
+        NodeID o = *worklist.begin();
+        worklist.reset(o);
+        if (consCG->isBlkObjOrConstantObj(o) || isFieldInsensitive(o))
+            continue;
+        for (const AccessPath& ap : byteGeps)
+        {
+            Set<APOffset> fields;
+            if (!pag->getFieldsAtByteOffset(o, ap, fields))
+            {
+                if (collapseField(o))
+                    collapsed = true;
+                break;
+            }
+            NodeID baseId = consCG->getBaseObjVarID(o);
+            for (APOffset field : fields)
+            {
+                NodeID fieldObj = consCG->getGepObjVar(baseId, field);
+                if (addPts(nodeId, fieldObj))
+                {
+                    added = true;
+                    worklist.set(fieldObj);
+                }
+            }
+        }
+    }
+    if (added)
+        pushIntoWorklist(nodeId);
+    return collapsed;
 }
 
 void Andersen::collapseFields()
@@ -900,6 +963,10 @@ bool Andersen::mergeSrcToTgt(NodeID nodeId, NodeID newRepId)
     /// a PWC node as it will have a self-cycle gep edge.
     if(node->isPWCNode())
         pwc = true;
+
+    /// the rep keeps the GEPs with a byte offset that were inside the node's SCC
+    for (const AccessPath& ap : node->getSccByteGeps())
+        consCG->getConstraintNode(newRepId)->addSccByteGep(ap);
 
     /// set rep and sub relations
     updateNodeRepAndSubs(node->getId(),newRepId);
