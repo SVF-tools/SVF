@@ -33,14 +33,25 @@ using namespace SVF;
 
 double CFLSolver::numOfChecks = 0;
 
+/*!
+ * The first solve starts from every edge of the graph. A later one starts from the worklist: an
+ * edge added between two solves (CFLAlias::solve) is pushed when it is added, and processing it
+ * joins it with every edge of the graph, so the edges solved before need not be processed again.
+ * Epsilon edges are added to the nodes that lack them, which after the first solve are the nodes
+ * added since.
+ */
 void CFLSolver::initialize()
 {
-    for(auto it = graph->begin(); it!= graph->end(); it++)
+    if (!initialized)
     {
-        for(const CFLEdge* edge : (*it).second->getOutEdges())
+        for(auto it = graph->begin(); it!= graph->end(); it++)
         {
-            pushIntoWorklist(edge);
+            for(const CFLEdge* edge : (*it).second->getOutEdges())
+            {
+                pushIntoWorklist(edge);
+            }
         }
+        initialized = true;
     }
 
     /// Foreach production X -> epsilon

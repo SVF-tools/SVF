@@ -110,6 +110,8 @@ protected:
     CFGrammar* grammar;
     /// Worklist for resolution
     WorkList worklist;
+    /// Whether every edge of the graph has been pushed into the worklist (initialize)
+    bool initialized = false;
 
 };
 
