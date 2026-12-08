@@ -200,16 +200,37 @@ void POCRSolver::processCFLEdge(const CFLEdge* Y_edge)
         }
 }
 
-void POCRSolver::initialize()
+/*!
+ * As in CFLSolver::initialize, the first solve starts from every edge of the graph, and a later
+ * one from the worklist, which holds the edges added since the last solve (CFLAlias::solve pushes
+ * each edge it adds). The edges a solve starts from enter succMap and predMap before any edge is
+ * processed, so that processing each joins it with every edge of the graph.
+ */
+void POCRSolver::initializeCFLData()
 {
-    /// Edges added to the graph since the last solve (CFLAlias::solve adds edges between solves)
-    /// enter succMap and predMap
-    buildCFLData();
-
-    for(auto edge : graph->getCFLEdges())
+    if (!initialized)
     {
+        buildCFLData();
+        for(auto edge : graph->getCFLEdges())
+        {
+            pushIntoWorklist(edge);
+        }
+        initialized = true;
+        return;
+    }
+    std::vector<const CFLEdge*> addedEdges;
+    while (!isWorklistEmpty())
+        addedEdges.push_back(popFromWorklist());
+    for (const CFLEdge* edge : addedEdges)
+    {
+        addEdge(edge->getSrcID(), edge->getDstID(), edge->getEdgeKind());
         pushIntoWorklist(edge);
     }
+}
+
+void POCRSolver::initialize()
+{
+    initializeCFLData();
 
     /// Foreach production X -> epsilon
     ///     add X(i,i) if not exist to E and to worklist
@@ -298,14 +319,7 @@ void POCRHybridSolver::processCFLEdge(const CFLEdge* Y_edge)
 
 void POCRHybridSolver::initialize()
 {
-    /// Edges added to the graph since the last solve (CFLAlias::solve adds edges between solves)
-    /// enter succMap and predMap
-    buildCFLData();
-
-    for(auto edge : graph->getCFLEdges())
-    {
-        pushIntoWorklist(edge);
-    }
+    initializeCFLData();
 
     // init hybrid dataset
     for (auto it = graph->begin(); it != graph->end(); ++it)
