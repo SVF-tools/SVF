@@ -30,6 +30,7 @@
 #include "CFL/CFLAlias.h"
 #include "Util/SVFUtil.h"
 
+#include <chrono>
 using namespace SVF;
 using namespace SVFUtil;
 
@@ -203,6 +204,8 @@ void CFLAlias::initialize()
     // Normalize CFL Grammar
     normalizeCFLGrammar();
 
+    printCFLGraph();
+
     // Initialize solver
     initializeSolver();
 }
@@ -232,19 +235,53 @@ void CFLAlias::solve()
     // Start solving
     double start = stat->getClk(true);
 
+    auto begin_first = std::chrono::high_resolution_clock::now();
     solver->solve();
+    auto end_first = std::chrono::high_resolution_clock::now();
+    if (Options::CFLMeasureFullRuntime())
+    {
+        auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(end_first - begin_first).count();
+        std::cout << "Time passed: " << diff << " ms" << std::endl;
+    }
+    printCFLGraph();
     if (Options::CFLGraph().empty())
     {
         while (updateCallGraph(pag->getIndirectCallsites()))
         {
             numOfIteration++;
+            printCFLGraph();
+            auto begin_timer = std::chrono::high_resolution_clock::now();
             solver->solve();
+            auto end_timer = std::chrono::high_resolution_clock::now();
+            if (Options::CFLMeasureFullRuntime())
+            {
+                auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(end_timer - begin_timer).count();
+                std::cout << "Time passed: " << diff << " ms" << std::endl;
+            }
+            printCFLGraph();
         }
     } // Only cflgraph built from bc could reanalyze by update call graph
 
     double end = stat->getClk(true);
     timeOfSolving += (end - start) / TIMEINTERVAL;
 }
+
+#if SVF_ENABLE_MATRIX_CFL
+MTXAlias::MTXAlias(PAG* pag) : CFLAlias(pag) {}
+
+AdvMTXAlias::AdvMTXAlias(PAG* pag) : CFLAlias(pag) {}
+
+void MTXAlias::initializeSolver()
+{
+    solver = new MTXSolver(graph, grammar);
+}
+
+void AdvMTXAlias::initializeSolver()
+{
+    solver = new AdvMTXSolver(graph, grammar);
+}
+
+#endif
 
 void POCRAlias::initializeSolver()
 {

@@ -55,6 +55,9 @@ public:
     /// Initialize the grammar, graph, solver
     virtual void initialize();
 
+    /// Initialize Solver
+    virtual void initializeSolver();
+
     /// Print grammar and graph
     virtual void finalize();
 
@@ -65,6 +68,23 @@ private:
     CFLSVFGBuilder memSSA;
     SVFG* svfg;
 };
+
+#if SVF_ENABLE_MATRIX_CFL
+class MTXVF : public CFLVF
+{
+    MTXVF(PAG* pag);
+
+    void initializeSolver() override;
+};
+
+class AdvMTXVF : public CFLVF
+{
+    AdvMTXVF(PAG* pag);
+
+    void initializeSolver() override;
+};
+
+#endif
 
 } // End namespace SVF
 
