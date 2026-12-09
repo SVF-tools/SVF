@@ -284,6 +284,10 @@ public:
     virtual void buildCFLData();
 
     virtual void initialize();
+
+protected:
+    /// Push the edges that a solve starts from and put them into succMap and predMap
+    void initializeCFLData();
 };
 /*!
  * Hybrid graph representation for transitive relations
