@@ -299,7 +299,7 @@ void SymbolTableBuilder::collectObj(const Value* val)
             // getting rid of this means things are done in different orders
             // and that messes things up. The culprit appears to be
             // _valueToInferSites.
-            createObjTypeInfo(val);
+            delete createObjTypeInfo(val);
 
             DBOUT(DMemModel, outs() << "created a new obj sym " << id << "\n");
         }
