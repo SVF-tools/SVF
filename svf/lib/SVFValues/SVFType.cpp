@@ -27,10 +27,7 @@ void SVFPointerType::print(std::ostream& os) const
 
 void SVFIntegerType::print(std::ostream& os) const
 {
-    if (signAndWidth < 0)
-        os << 'i' << -signAndWidth;
-    else
-        os << 'u' << signAndWidth;
+    os << "int" << (getByteSize() * 8);
 }
 
 void SVFFunctionType::print(std::ostream& os) const

@@ -110,6 +110,8 @@ protected:
     CFGrammar* grammar;
     /// Worklist for resolution
     WorkList worklist;
+    /// Whether every edge of the graph has been pushed into the worklist (initialize)
+    bool initialized = false;
 
 };
 
@@ -269,7 +271,6 @@ public:
 
     POCRSolver(CFLGraph* _graph, CFGrammar* _grammar) : CFLSolver(_graph, _grammar)
     {
-        buildCFLData();
     }
     /// Destructor
     virtual ~POCRSolver()
@@ -283,6 +284,10 @@ public:
     virtual void buildCFLData();
 
     virtual void initialize();
+
+protected:
+    /// Push the edges that a solve starts from and put them into succMap and predMap
+    void initializeCFLData();
 };
 /*!
  * Hybrid graph representation for transitive relations
