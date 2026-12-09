@@ -394,53 +394,51 @@ void PAGBuilder::initialiseBaseObjVars()
                 icfgNode = llvmModuleSet()->getICFGNode(inst);
         }
 
-        ObjTypeInfo *oti = SymbolTableBuilder::createObjTypeInfo(llvmValue);
-
-        // Check if the value is a function and add a function object node
-        if (SVFUtil::dyn_cast<Function>(llvmValue))
+        // Functions have alredy been handled.
+        if (!SVFUtil::dyn_cast<Function>(llvmValue))
         {
-            // already one
+            ObjTypeInfo *oti = SymbolTableBuilder::createObjTypeInfo(llvmValue);
+            // Check if the value is a heap object and add a heap object node
+            if (LLVMUtil::isHeapObj(llvmValue))
+            {
+                pag->addHeapObjNode(id, oti, icfgNode);
+            }
+            // Check if the value is an alloca instruction and add a stack object node
+            else if (LLVMUtil::isStackObj(llvmValue))
+            {
+                pag->addStackObjNode(id, oti, icfgNode);
+            }
+            else if (auto fpValue = SVFUtil::dyn_cast<ConstantFP>(llvmValue))
+            {
+                pag->addConstantFPObjNode(
+                    id, oti, LLVMUtil::getDoubleValue(fpValue), icfgNode
+                );
+            }
+            else if (auto intValue = SVFUtil::dyn_cast<ConstantInt>(llvmValue))
+            {
+                pag->addConstantIntObjNode(
+                    id, oti, LLVMUtil::getIntegerValue(intValue), icfgNode
+                );
+            }
+            else if (SVFUtil::isa<ConstantPointerNull>(llvmValue))
+            {
+                pag->addConstantNullPtrObjNode(id, oti, icfgNode);
+            }
+            else if (SVFUtil::isa<GlobalValue>(llvmValue))
+            {
+                pag->addGlobalObjNode(id, oti, icfgNode);
+            }
+            else if (SVFUtil::isa<ConstantData, ConstantExpr, MetadataAsValue, BlockAddress, ConstantAggregate>(llvmValue))
+            {
+                pag->addConstantDataObjNode(id, oti, icfgNode);
+            }
+            // Add a generic object node for other types of values
+            else
+            {
+                pag->addObjNode(id, oti, icfgNode);
+            }
+            llvmModuleSet()->addToSVFVar2LLVMValueMap(llvmValue, pag->getGNode(iter->second));
         }
-        // Check if the value is a heap object and add a heap object node
-        else if (LLVMUtil::isHeapObj(llvmValue))
-        {
-            pag->addHeapObjNode(id, oti, icfgNode);
-        }
-        // Check if the value is an alloca instruction and add a stack object node
-        else if (LLVMUtil::isStackObj(llvmValue))
-        {
-            pag->addStackObjNode(id, oti, icfgNode);
-        }
-        else if (auto fpValue = SVFUtil::dyn_cast<ConstantFP>(llvmValue))
-        {
-            pag->addConstantFPObjNode(
-                id, oti, LLVMUtil::getDoubleValue(fpValue), icfgNode
-            );
-        }
-        else if (auto intValue = SVFUtil::dyn_cast<ConstantInt>(llvmValue))
-        {
-            pag->addConstantIntObjNode(
-                id, oti, LLVMUtil::getIntegerValue(intValue), icfgNode
-            );
-        }
-        else if (SVFUtil::isa<ConstantPointerNull>(llvmValue))
-        {
-            pag->addConstantNullPtrObjNode(id, oti, icfgNode);
-        }
-        else if (SVFUtil::isa<GlobalValue>(llvmValue))
-        {
-            pag->addGlobalObjNode(id, oti, icfgNode);
-        }
-        else if (SVFUtil::isa<ConstantData, ConstantExpr, MetadataAsValue, BlockAddress, ConstantAggregate>(llvmValue))
-        {
-            pag->addConstantDataObjNode(id, oti, icfgNode);
-        }
-        // Add a generic object node for other types of values
-        else
-        {
-            pag->addObjNode(id, oti, icfgNode);
-        }
-        llvmModuleSet()->addToSVFVar2LLVMValueMap(llvmValue, pag->getGNode(iter->second));
     }
 
 }
