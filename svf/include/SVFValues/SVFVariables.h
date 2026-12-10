@@ -595,13 +595,6 @@ public:
     {
     }
 
-    /// Clean up memory
-    ~BaseObjVar()
-    {
-        delete typeInfo;
-        typeInfo = nullptr;
-    }
-
     virtual const BaseObjVar* getBaseMemObj() const
     {
         return this;
@@ -751,6 +744,13 @@ public:
         return typeInfo->isConstDataOrAggData();
     }
     //@}
+
+    /// Clean up memory
+    void destroy()
+    {
+        delete typeInfo;
+        typeInfo = nullptr;
+    }
 
     virtual const FunObjVar* getFunction() const;
 
