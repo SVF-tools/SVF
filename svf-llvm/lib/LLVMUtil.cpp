@@ -119,14 +119,10 @@ bool LLVMUtil::basicBlockHasRetInst(const BasicBlock* bb)
 }
 
 /*!
- * Return true if the function has a return instruction reachable from function entry
+ * Return true if the function does not have a return instruction reachable from function entry
  */
 bool LLVMUtil::functionDoesNotRet(const Function*  fun)
 {
-    if (LLVMUtil::isExtCall(fun))
-    {
-        return fun->getReturnType()->isVoidTy();
-    }
     std::vector<const BasicBlock*> bbVec;
     Set<const BasicBlock*> visited;
     bbVec.push_back(&fun->getEntryBlock());

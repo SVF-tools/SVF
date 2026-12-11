@@ -194,8 +194,8 @@ inline bool isArgOfUncalledFunction (const Value*  val)
 /// Return true if the function has a return instruction
 bool basicBlockHasRetInst(const BasicBlock* bb);
 
-/// Return true if the function has a return instruction reachable from function
-/// entry
+/// Return true if the function does not have a return instruction reachable from
+/// function entry
 bool functionDoesNotRet(const Function* fun);
 
 /// Get reachable basic block from function entry
