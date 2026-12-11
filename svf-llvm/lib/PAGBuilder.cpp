@@ -332,7 +332,7 @@ void PAGBuilder::createFunObjVars()
         DBOUT(DPAGBuild, outs() << "add obj node " << id << "\n");
 
         // Check if the value is a function and add a function object node
-        pag->addFunObjNode(id, pag->getObjTypeInfo(id), nullptr);
+        pag->addFunObjNode(id, SymbolTableBuilder::createObjTypeInfo(fun), nullptr);
         llvmModuleSet()->LLVMFun2FunObjVar[fun] = cast<FunObjVar>(pag->getGNode(id));
 
         FunObjVar *funObjVar = SVFUtil::cast<FunObjVar>(pag->getGNode(id));
@@ -379,6 +379,7 @@ void PAGBuilder::initialiseBaseObjVars()
 
         // Get the LLVM value corresponding to the symbol
         const Value* llvmValue = iter->first;
+        const NodeID id = iter->second;
 
         const ICFGNode* icfgNode = nullptr;
         if (const Instruction* inst = SVFUtil::dyn_cast<Instruction>(llvmValue))
@@ -387,55 +388,51 @@ void PAGBuilder::initialiseBaseObjVars()
                 icfgNode = llvmModuleSet()->getICFGNode(inst);
         }
 
-        // Check if the value is a function and add a function object node
-        if (SVFUtil::dyn_cast<Function>(llvmValue))
+        // Functions have alredy been handled.
+        if (!SVFUtil::dyn_cast<Function>(llvmValue))
         {
-            // already one
+            ObjTypeInfo *oti = SymbolTableBuilder::createObjTypeInfo(llvmValue);
+            // Check if the value is a heap object and add a heap object node
+            if (LLVMUtil::isHeapObj(llvmValue))
+            {
+                pag->addHeapObjNode(id, oti, icfgNode);
+            }
+            // Check if the value is an alloca instruction and add a stack object node
+            else if (LLVMUtil::isStackObj(llvmValue))
+            {
+                pag->addStackObjNode(id, oti, icfgNode);
+            }
+            else if (auto fpValue = SVFUtil::dyn_cast<ConstantFP>(llvmValue))
+            {
+                pag->addConstantFPObjNode(
+                    id, oti, LLVMUtil::getDoubleValue(fpValue), icfgNode
+                );
+            }
+            else if (auto intValue = SVFUtil::dyn_cast<ConstantInt>(llvmValue))
+            {
+                pag->addConstantIntObjNode(
+                    id, oti, LLVMUtil::getIntegerValue(intValue), icfgNode
+                );
+            }
+            else if (SVFUtil::isa<ConstantPointerNull>(llvmValue))
+            {
+                pag->addConstantNullPtrObjNode(id, oti, icfgNode);
+            }
+            else if (SVFUtil::isa<GlobalValue>(llvmValue))
+            {
+                pag->addGlobalObjNode(id, oti, icfgNode);
+            }
+            else if (SVFUtil::isa<ConstantData, ConstantExpr, MetadataAsValue, BlockAddress, ConstantAggregate>(llvmValue))
+            {
+                pag->addConstantDataObjNode(id, oti, icfgNode);
+            }
+            // Add a generic object node for other types of values
+            else
+            {
+                pag->addObjNode(id, oti, icfgNode);
+            }
+            llvmModuleSet()->addToSVFVar2LLVMValueMap(llvmValue, pag->getGNode(iter->second));
         }
-        // Check if the value is a heap object and add a heap object node
-        else if (LLVMUtil::isHeapObj(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addHeapObjNode(iter->second, pag->getObjTypeInfo(id), icfgNode);
-        }
-        // Check if the value is an alloca instruction and add a stack object node
-        else if (LLVMUtil::isStackObj(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addStackObjNode(iter->second, pag->getObjTypeInfo(id), icfgNode);
-        }
-        else if (auto fpValue = SVFUtil::dyn_cast<ConstantFP>(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addConstantFPObjNode(iter->second, pag->getObjTypeInfo(id),  LLVMUtil::getDoubleValue(fpValue), icfgNode);
-        }
-        else if (auto intValue = SVFUtil::dyn_cast<ConstantInt>(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addConstantIntObjNode(iter->second, pag->getObjTypeInfo(id), LLVMUtil::getIntegerValue(intValue), icfgNode);
-        }
-        else if (SVFUtil::isa<ConstantPointerNull>(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addConstantNullPtrObjNode(iter->second, pag->getObjTypeInfo(id), icfgNode);
-        }
-        else if (SVFUtil::isa<GlobalValue>(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addGlobalObjNode(iter->second, pag->getObjTypeInfo(id), icfgNode);
-        }
-        else if (SVFUtil::isa<ConstantData, ConstantExpr, MetadataAsValue, BlockAddress, ConstantAggregate>(llvmValue))
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addConstantDataObjNode(iter->second, pag->getObjTypeInfo(id), icfgNode);
-        }
-        // Add a generic object node for other types of values
-        else
-        {
-            NodeID id = llvmModuleSet()->getObjectNode(iter->first);
-            pag->addObjNode(iter->second, pag->getObjTypeInfo(id), icfgNode);
-        }
-        llvmModuleSet()->addToSVFVar2LLVMValueMap(llvmValue, pag->getGNode(iter->second));
     }
 
 }
@@ -526,13 +523,24 @@ void PAGBuilder::initialiseNodes()
 {
     DBOUT(DPAGBuild, outs() << "Initialise PAG Nodes ...\n");
 
+    const SVFType *i32ty = llvmModuleSet()->getSVFType(
+        IntegerType::get(llvmModuleSet()->getContext(), 32)
+    );
 
-    pag->addBlackholeObjNode();
-    pag->addConstantObjNode();
+    ObjTypeInfo* blackholeTypeInfo = pag->createObjTypeInfo(i32ty);
+    blackholeTypeInfo->setNumOfElements(0);
+    pag->addBlackholeObjNode(blackholeTypeInfo);
+
+    ObjTypeInfo* constantTypeInfo = pag->createObjTypeInfo(i32ty);
+    constantTypeInfo->setNumOfElements(0);
+    pag->addConstantObjNode(constantTypeInfo);
+
     pag->addBlackholePtrNode();
+
     addNullPtrNode();
 
     initialiseBaseObjVars();
+
     initialiseValVars();
 
     for (LLVMModuleSet::FunToIDMapTy::iterator iter =
@@ -1689,11 +1697,11 @@ void PAGBuilder::createAggregateCallSlots(const Function* fun,
             // DummyObjVar keeps the static slot nonlocal to the callee
             // in MemSSA. Later extracts read the SSA snapshot rather
             // than the reused slot contents.
-            NodeID object = pag->addDummyObjNode(pointerType);
-            pag->getAllFieldsObjVars(object).set(object);
-            pag->getObjTypeInfo(object)->setNumOfElements(1);
-            pag->getObjTypeInfo(object)->setByteSizeOfObj(
-                pointerType->getByteSize());
+            NodeID objId = pag->addDummyObjNode(pointerType);
+            pag->getAllFieldsObjVars(objId).set(objId);
+            DummyObjVar *obj = SVFUtil::cast<DummyObjVar>(pag->getGNode(objId));
+            obj->getTypeInfo()->setNumOfElements(1);
+            obj->getTypeInfo()->setByteSizeOfObj(pointerType->getByteSize());
             NodeID address = pag->addDummyValNode(
                                  NodeIDAllocator::get()->allocateValueId(), callNode);
             NodeID value = pag->addDummyValNode(
@@ -1705,7 +1713,7 @@ void PAGBuilder::createAggregateCallSlots(const Function* fun,
             aggregateFieldNodes.emplace(
                 AggregateFieldKey{call, param.first}, value);
             setCurrentLocation(call, call->getParent());
-            addAddrEdge(object, address);
+            addAddrEdge(objId, address);
             // Snapshots must precede field statements at the continuation,
             // even when LLVM block order differs from dominance order.
             setCurrentLocation(continuation, continuation->getParent());

@@ -40,12 +40,6 @@ using namespace SVFUtil;
 void PAGBase::destorySymTable()
 {
 
-    for (auto &pair: objTypeInfoMap)
-    {
-        if (ObjTypeInfo* ti = pair.second)
-            delete ti;
-    }
-
     for (const SVFType* type : svfTypes)
         delete type;
     svfTypes.clear();
@@ -189,17 +183,6 @@ u32_t PAGBase::getNumOfFlattenElements(const SVFType *T)
         return getTypeInfo(T)->getNumOfFlattenElements();
     else
         return getTypeInfo(T)->getNumOfFlattenFields();
-}
-
-const ObjTypeInfo *PAGBase::createDummyObjTypeInfo(NodeID symId, const SVFType *type)
-{
-    if (objTypeInfoMap.find(symId)==objTypeInfoMap.end())
-    {
-        ObjTypeInfo* ti = createObjTypeInfo(type);
-        objTypeInfoMap[symId] = ti;
-    }
-    ObjTypeInfo* ti = objTypeInfoMap[symId];
-    return ti;
 }
 
 APOffset PAGBase::getModulusOffset(const BaseObjVar *baseObj, const APOffset &apOffset)

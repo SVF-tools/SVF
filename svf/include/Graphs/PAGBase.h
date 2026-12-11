@@ -69,9 +69,6 @@ public:
 
     /// various maps defined
     //{@
-    /// sym id to obj type info map
-    typedef OrderedMap<NodeID, ObjTypeInfo*> IDToTypeInfoMapTy;
-
     /// function to sym id map
     typedef OrderedMap<const FunObjVar*, NodeID> FunObjVarToIDMapTy;
 
@@ -82,7 +79,6 @@ public:
 private:
     FunObjVarToIDMapTy returnFunObjSymMap; ///< return map
     FunObjVarToIDMapTy varargFunObjSymMap; ///< vararg map
-    IDToTypeInfoMapTy objTypeInfoMap;       ///< map a memory sym id to its obj
 
     /// (owned) All SVF Types
     /// Every type T is mapped to StInfo
@@ -212,16 +208,6 @@ public:
 
     /// Get different kinds of syms maps
     //@{
-    inline IDToTypeInfoMapTy& idToObjTypeInfoMap()
-    {
-        return objTypeInfoMap;
-    }
-
-    inline const IDToTypeInfoMapTy& idToObjTypeInfoMap() const
-    {
-        return objTypeInfoMap;
-    }
-
     inline FunObjVarToIDMapTy& retFunObjSyms()
     {
         return returnFunObjSymMap;
@@ -233,13 +219,6 @@ public:
     }
 
     //@}
-
-    inline ObjTypeInfo* getObjTypeInfo(NodeID id) const
-    {
-        IDToTypeInfoMapTy::const_iterator iter = objTypeInfoMap.find(id);
-        assert(iter!=objTypeInfoMap.end() && "obj type info not found");
-        return iter->second;
-    }
 
     /// GetReturnNode - Return the unique node representing the return value of a function
     NodeID getReturnNode(const FunObjVar*func) const;
@@ -301,8 +280,6 @@ public:
 
     /// Create an objectInfo based on LLVM type (value is null, and type could be null, representing a dummy object)
     ObjTypeInfo* createObjTypeInfo(const SVFType* type);
-
-    const ObjTypeInfo* createDummyObjTypeInfo(NodeID symId, const SVFType* type);
 
     ///Get a reference to the components of struct_info.
     /// Number of flattened elements of an array or struct
