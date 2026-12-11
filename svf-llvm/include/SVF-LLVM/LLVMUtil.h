@@ -194,9 +194,9 @@ inline bool isArgOfUncalledFunction (const Value*  val)
 /// Return true if the function has a return instruction
 bool basicBlockHasRetInst(const BasicBlock* bb);
 
-/// Return true if the function does not have a return instruction reachable from
-/// function entry
-bool functionDoesNotRet(const Function* fun);
+/// Return true if the function has a reachable return instruction from the entry
+/// block (per control flow). False if it doesn't or we can't know.
+bool retDefinitelyReachable(const Function* fun);
 
 /// Get reachable basic block from function entry
 void getFunReachableBBs(const Function* svfFun,
