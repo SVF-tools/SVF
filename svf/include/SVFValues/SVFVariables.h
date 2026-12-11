@@ -1012,7 +1012,7 @@ private:
     bool intrinsic; /// return true if this function is an intrinsic function (e.g., llvm.dbg), which does not reside in the application code
     bool isAddrTaken; /// return true if this function is address-taken (for indirect call purposes)
     bool isUncalled;    /// return true if this function is never called
-    bool mayReturnValue_;   /// true if a non-void ret inst is definitely reachable (control flow), false if not or we can't know.
+    bool mayReturn_;   /// true if a ret inst is definitely reachable (control flow), false if not or we can't know.
     bool supVarArg;    /// return true if this function supports variable arguments
     const SVFFunctionType* funcType; /// FunctionType, which is different from the type (PointerType) of this SVF Function
     SVFLoopAndDomInfo* loopAndDom;  /// the loop and dominate information
@@ -1101,9 +1101,9 @@ public:
         return isUncalled;
     }
 
-    inline bool mayReturnValue() const
+    inline bool mayReturn() const
     {
-        return mayReturnValue_;
+        return mayReturn_;
     }
 
     /// Returns the FunctionType

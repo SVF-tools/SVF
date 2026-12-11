@@ -118,16 +118,10 @@ bool LLVMUtil::basicBlockHasRetInst(const BasicBlock* bb)
     return false;
 }
 
-bool LLVMUtil::mayReturnValue(const Function* fun)
+bool LLVMUtil::mayReturn(const Function* fun)
 {
-    if (fun->getReturnType()->isVoidTy())
-    {
-        // No value.
-        return false;
-    }
-
     if (LLVMUtil::isExtCall(fun)) {
-        // With a non-void return, we can't know if the return is reachable.
+        // We can't know if the return is reachable.
         return true;
     }
 
