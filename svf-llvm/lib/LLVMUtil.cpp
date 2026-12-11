@@ -120,7 +120,8 @@ bool LLVMUtil::basicBlockHasRetInst(const BasicBlock* bb)
 
 bool LLVMUtil::mayReturn(const Function* fun)
 {
-    if (LLVMUtil::isExtCall(fun)) {
+    if (LLVMUtil::isExtCall(fun))
+    {
         // We can't know if the return is reachable.
         return true;
     }
