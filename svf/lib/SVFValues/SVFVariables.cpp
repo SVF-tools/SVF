@@ -459,7 +459,7 @@ FunObjVar::FunObjVar(NodeID i, ObjTypeInfo* ti, const ICFGNode* node)
 {
 }
 
-void FunObjVar::initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled, bool retDefinitelyReachable_, bool vararg,
+void FunObjVar::initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled, bool mayretval, bool vararg,
                               const SVFFunctionType *ft, SVFLoopAndDomInfo *ld, const FunObjVar *real, BasicBlockGraph *bbg,
                               const std::vector<const ArgValVar *> &allarg, const SVFBasicBlock *exit)
 {
@@ -467,7 +467,7 @@ void FunObjVar::initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled,
     intrinsic = intrinc;
     isAddrTaken = addr;
     isUncalled = uncalled;
-    retDefinitelyReachable = retDefinitelyReachable_;
+    mayReturnValue_ = mayretval;
     supVarArg = vararg;
     funcType = ft;
     loopAndDom = ld;

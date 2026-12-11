@@ -1012,7 +1012,7 @@ private:
     bool intrinsic; /// return true if this function is an intrinsic function (e.g., llvm.dbg), which does not reside in the application code
     bool isAddrTaken; /// return true if this function is address-taken (for indirect call purposes)
     bool isUncalled;    /// return true if this function is never called
-    bool retDefinitelyReachable;   /// true if a ret inst is definitely reachable (control flow), false if not or we can't know.
+    bool mayReturnValue_;   /// true if a non-void ret inst is definitely reachable (control flow), false if not or we can't know.
     bool supVarArg;    /// return true if this function supports variable arguments
     const SVFFunctionType* funcType; /// FunctionType, which is different from the type (PointerType) of this SVF Function
     SVFLoopAndDomInfo* loopAndDom;  /// the loop and dominate information
@@ -1061,7 +1061,7 @@ public:
         delete bbGraph;
     }
 
-    void initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled, bool retDefinitelyReachable, bool vararg,
+    void initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled, bool mayretval, bool vararg,
                        const SVFFunctionType *ft, SVFLoopAndDomInfo *ld, const FunObjVar *real, BasicBlockGraph *bbg,
                        const std::vector<const ArgValVar *> &allarg, const SVFBasicBlock *exit);
 
@@ -1101,9 +1101,9 @@ public:
         return isUncalled;
     }
 
-    inline bool hasDefinitelyReachableReturn() const
+    inline bool mayReturnValue() const
     {
-        return  retDefinitelyReachable;
+        return mayReturnValue_;
     }
 
     /// Returns the FunctionType

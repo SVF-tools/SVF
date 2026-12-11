@@ -118,11 +118,17 @@ bool LLVMUtil::basicBlockHasRetInst(const BasicBlock* bb)
     return false;
 }
 
-bool LLVMUtil::retDefinitelyReachable(const Function* fun)
+bool LLVMUtil::mayReturnValue(const Function* fun)
 {
-    if (LLVMUtil::isExtCall(fun)) {
-        // Can't know if definitely reachable.
+    if (fun->getReturnType()->isVoidTy())
+    {
+        // No value.
         return false;
+    }
+
+    if (LLVMUtil::isExtCall(fun)) {
+        // With a non-void return, we can't know if the return is reachable.
+        return true;
     }
 
     std::vector<const BasicBlock*> bbVec;

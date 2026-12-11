@@ -339,7 +339,7 @@ void PAGBuilder::createFunObjVars()
         funset.push_back(funObjVar);
 
         funObjVar->initFunObjVar(fun->isDeclaration(), LLVMUtil::isIntrinsicFun(fun), fun->hasAddressTaken(),
-                                 LLVMUtil::isUncalledFunction(fun), LLVMUtil::retDefinitelyReachable(fun), fun->isVarArg(),
+                                 LLVMUtil::isUncalledFunction(fun), LLVMUtil::mayReturnValue(fun), fun->isVarArg(),
                                  SVFUtil::cast<SVFFunctionType>(llvmModuleSet()->getSVFType(fun->getFunctionType())),
                                  new SVFLoopAndDomInfo, nullptr, nullptr,
                                  {}, nullptr);
