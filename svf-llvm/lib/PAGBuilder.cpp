@@ -730,6 +730,18 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
     return isConst;
 }
 
+/// Whether a GEP's first index is a non-zero constant, which computeGepOffset ignores:
+/// `getelementptr i8, ptr %a, i64 8` gets the field of its remaining indices (none), field 0.
+/// Such a GEP is made variant instead, which makes the objects its base points to
+/// field-insensitive.
+static bool hasNonZeroConstFirstIdx(const llvm::GEPOperator* gep)
+{
+    if (gep->getNumIndices() == 0)
+        return false;
+    const ConstantInt* idx = SVFUtil::dyn_cast<ConstantInt>(gep->idx_begin()->get());
+    return idx && !idx->isZero();
+}
+
 /*!
  * Handle constant expression, and connect the gep edge
  */
@@ -748,6 +760,8 @@ void PAGBuilder::processCE(const Value* val)
             Type *pType = GEPOp.getSourceElementType();
             AccessPath ap(0, llvmModuleSet()->getSVFType(pType));
             bool constGep = computeGepOffset(gepce, ap);
+            if (hasNonZeroConstFirstIdx(&GEPOp))
+                constGep = false;
             // must invoke pag methods here, otherwise it will be a dead recursion cycle
             const Value* cval = getCurrentValue();
             const SVFBasicBlock* cbb = getCurrentBB();
@@ -1134,6 +1148,8 @@ void PAGBuilder::visitGetElementPtrInst(GetElementPtrInst &inst)
 
     AccessPath ap(0, llvmModuleSet()->getSVFType(inst.getSourceElementType()));
     bool constGep = computeGepOffset(&inst, ap);
+    if (hasNonZeroConstFirstIdx(SVFUtil::cast<llvm::GEPOperator>(&inst)))
+        constGep = false;
     if (constGep && ap.getConstantStructFldIdx() == 0 && !Options::ModelArrays())
     {
         const Type* baseObjType =
