@@ -35,7 +35,6 @@
 #define DDACLIENT_H_
 
 #include "Graphs/PAG.h"
-#include "Graphs/SVFG.h"
 
 namespace SVF
 {
@@ -74,7 +73,7 @@ public:
     }
 
     /// Call back used by DDAVFSolver.
-    virtual inline void handleStatement(const SVFGNode*, NodeID) {}
+    virtual inline void handleStatement(NodeID, NodeID) {}
     /// Set PAG graph.
     inline void setPAG(PAG* g)
     {

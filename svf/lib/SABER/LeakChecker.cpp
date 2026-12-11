@@ -2,320 +2,211 @@
 //
 //                     SVF: Static Value-Flow Analysis
 //
-// Copyright (C) <2013->  <Yulei Sui>
+// Copyright (C) <2013-2026>  <Yulei Sui>
 //
-
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU Affero General Public License as published by
 // the Free Software Foundation, either version 3 of the License, or
 // (at your option) any later version.
-
+//
 // This program is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU Affero General Public License for more details.
-
+//
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 //===----------------------------------------------------------------------===//
 
-/*
- * LeakChecker.cpp
- *
- *  Created on: Apr 2, 2014
- *      Author: Yulei Sui
- */
-
-#include "Util/Options.h"
 #include "SABER/LeakChecker.h"
+#include "SABER/SaberCheckerAPI.h"
+#include "Util/Options.h"
+#include "Graphs/CallGraph.h"
 
 using namespace SVF;
 using namespace SVFUtil;
 
+bool LeakChecker::isSourceLikeFun(const FunObjVar* fun)
+{
+    return SaberCheckerAPI::getCheckerAPI()->isMemAlloc(fun);
+}
 
-/*!
- * Initialize sources
- */
+bool LeakChecker::isSinkLikeFun(const FunObjVar* fun)
+{
+    return SaberCheckerAPI::getCheckerAPI()->isMemDealloc(fun);
+}
+
+/// LeakChecker::initSrcs
 void LeakChecker::initSrcs()
 {
-
-    PAG* pag = getPAG();
-    for(PAG::CSToRetMap::iterator it = pag->getCallSiteRets().begin(),
-            eit = pag->getCallSiteRets().end(); it!=eit; ++it)
+    for (const auto& [ret, retVar] : pag->getCallSiteRets())
     {
-        const RetICFGNode* cs = it->first;
-        /// if this callsite return reside in a dead function then we do not care about its leaks
-        /// for example instruction `int* p = malloc(size)` is in a dead function, then program won't allocate this memory
-        /// for example a customized malloc `int p = malloc()` returns an integer value, then program treat it as a system malloc
-        if(cs->getFun()->isUncalledFunction() || !cs->getType()->isPointerTy())
+        if (ret->getFun()->isUncalledFunction() || !ret->getType()->isPointerTy())
             continue;
-
         CallGraph::FunctionSet callees;
-        getCallgraph()->getCallees(cs->getCallICFGNode(),callees);
-        for(CallGraph::FunctionSet::const_iterator cit = callees.begin(), ecit = callees.end(); cit!=ecit; cit++)
+        getCallgraph()->getCallees(ret->getCallICFGNode(), callees);
+        for (const FunObjVar* fun : callees)
         {
-            const FunObjVar* fun = *cit;
-            if (isSourceLikeFun(fun))
+            if (!isSourceLikeFun(fun))
+                continue;
+            FIFOWorkList<const CallICFGNode*> worklist;
+            NodeBS visited;
+            worklist.push(ret->getCallICFGNode());
+            while (!worklist.empty())
             {
-                CSWorkList worklist;
-                SVFGNodeBS visited;
-                worklist.push(it->first->getCallICFGNode());
-                while (!worklist.empty())
+                const CallICFGNode* cs = worklist.pop();
+                const NodeID node = getDef(pag->getCallSiteRet(cs->getRetICFGNode()));
+                if (visited.test(node))
+                    continue;
+                visited.set(node);
+                CallSiteSet csSet;
+                if (isInAWrapper(node, csSet))
                 {
-                    const CallICFGNode* cs = worklist.pop();
-                    const RetICFGNode* retBlockNode = cs->getRetICFGNode();
-                    const ValVar* svfVar = pag->getCallSiteRet(retBlockNode);
-                    const SVFGNode* node = getSVFG()->getDefSVFGNode(svfVar);
-                    if (visited.test(node->getId()) == 0)
-                        visited.set(node->getId());
-                    else
-                        continue;
-
-                    CallSiteSet csSet;
-                    // if this node is in an allocation wrapper, find all its call nodes
-                    if (isInAWrapper(node, csSet))
-                    {
-                        for (CallSiteSet::iterator it = csSet.begin(), eit =
-                                    csSet.end(); it != eit; ++it)
-                        {
-                            worklist.push(*it);
-                        }
-                    }
-                    // otherwise, this is the source we are interested
-                    else
-                    {
-                        // exclude sources in dead functions or sources in functions that have summary
-                        if (!cs->getFun()->isUncalledFunction() && !isExtCall(cs->getBB()->getParent()))
-                        {
-                            addToSources(node);
-                            addSrcToCSID(node, cs);
-                        }
-                    }
+                    for (const CallICFGNode* c : csSet)
+                        worklist.push(c);
+                }
+                else if (!cs->getFun()->isUncalledFunction() && !isExtCall(cs->getBB()->getParent()))
+                {
+                    addToSources(node);
+                    srcToCS[node] = cs;
                 }
             }
         }
     }
-
 }
 
-/*!
- * Initialize sinks
- */
+/// LeakChecker::initSnks
 void LeakChecker::initSnks()
 {
-
-    PAG* pag = getPAG();
-
-    for(PAG::CSToArgsListMap::iterator it = pag->getCallSiteArgsMap().begin(),
-            eit = pag->getCallSiteArgsMap().end(); it!=eit; ++it)
+    for (const auto& [cs, args] : pag->getCallSiteArgsMap())
     {
-
         CallGraph::FunctionSet callees;
-        getCallgraph()->getCallees(it->first,callees);
-        for(CallGraph::FunctionSet::const_iterator cit = callees.begin(), ecit = callees.end(); cit!=ecit; cit++)
+        getCallgraph()->getCallees(cs, callees);
+        for (const FunObjVar* fun : callees)
         {
-            const FunObjVar* fun = *cit;
-            if (isSinkLikeFun(fun))
+            if (!isSinkLikeFun(fun))
+                continue;
+            assert(!args.empty() && "no actual parameter at deallocation site?");
+            for (const ValVar* arg : args)
             {
-                PAG::ValVarList &arglist = it->second;
-                assert(!arglist.empty()	&& "no actual parameter at deallocation site?");
-                /// we only choose pointer parameters among all the actual parameters
-                for (PAG::ValVarList::const_iterator ait = arglist.begin(),
-                        aeit = arglist.end(); ait != aeit; ++ait)
-                {
-                    const SVFVar *svfVar = *ait;
-                    if (svfVar->isPointer())
-                    {
-                        const SVFGNode *snk = getSVFG()->getActualParmVFGNode(svfVar, it->first);
-                        addToSinks(snk);
-
-                        // For any multi-level pointer e.g., XFree(void** svfVar) that passed into a ExtAPI::EFT_FREE_MULTILEVEL function (e.g., XFree),
-                        // we will add the DstNode of a load edge, i.e., dummy = *svfVar
-                        SVFStmt::SVFStmtSetTy& loads = const_cast<SVFVar*>(svfVar)->getOutgoingEdges(SVFStmt::Load);
-                        for(const SVFStmt* ld : loads)
-                        {
-                            if(SVFUtil::isa<DummyValVar>(ld->getDstNode()))
-                                addToSinks(getSVFG()->getStmtVFGNode(ld));
-                        }
-                    }
-                }
+                if (!arg->isPointer())
+                    continue;
+                addToSinks(getActualParm(arg, cs));
+                // Multi-level free (e.g. XFree(void**)): the dummy loaded from the argument.
+                for (const SVFStmt* ld : const_cast<ValVar*>(arg)->getOutgoingEdges(SVFStmt::Load))
+                    if (SVFUtil::isa<DummyValVar>(ld->getDstNode()))
+                        addToSinks(getStmtNode(ld));
             }
         }
     }
 }
 
-void LeakChecker::reportBug(ProgSlice* slice)
+void LeakChecker::reportBug()
 {
-
-    if(isAllPathReachable() == false && isSomePathReachable() == false)
+    if (!isAllPathReachable() && !isSomePathReachable())
     {
-        // full leakage
-        GenericBug::EventStack eventStack =
-        {
-            SVFBugEvent(SVFBugEvent::SourceInst, getSrcCSID(slice->getSource()))
-        };
+        GenericBug::EventStack eventStack = {SVFBugEvent(SVFBugEvent::SourceInst, getSrcCSID(getSource()))};
         report.addSaberBug(GenericBug::NEVERFREE, eventStack);
     }
-    else if (isAllPathReachable() == false && isSomePathReachable() == true)
+    else if (!isAllPathReachable() && isSomePathReachable())
     {
-        // partial leakage
         GenericBug::EventStack eventStack;
-        slice->evalFinalCond2Event(eventStack);
-        eventStack.push_back(
-            SVFBugEvent(SVFBugEvent::SourceInst, getSrcCSID(slice->getSource())));
+        evalFinalCond2Event(eventStack);
+        eventStack.push_back(SVFBugEvent(SVFBugEvent::SourceInst, getSrcCSID(getSource())));
         report.addSaberBug(GenericBug::PARTIALLEAK, eventStack);
     }
-
-    if(Options::ValidateTests())
-        testsValidation(slice);
+    if (Options::ValidateTests())
+        testsValidation();
 }
 
-
-/*!
- * Validate test cases for regression test purpose
- */
-void LeakChecker::testsValidation(const ProgSlice* slice)
+void LeakChecker::testsValidation()
 {
-    const SVFGNode* source = slice->getSource();
-    const CallICFGNode* cs = getSrcCSID(source);
-    const FunObjVar* fun = cs->getCalledFunction();
-    if(fun==nullptr)
+    const FunObjVar* fun = getSrcCSID(getSource())->getCalledFunction();
+    if (fun == nullptr)
         return;
-
-    validateSuccessTests(source,fun);
-    validateExpectedFailureTests(source,fun);
+    validateSuccessTests(fun);
+    validateExpectedFailureTests(fun);
 }
 
-
-void LeakChecker::validateSuccessTests(const SVFGNode* source, const FunObjVar* fun)
+void LeakChecker::validateSuccessTests(const FunObjVar* fun)
 {
-
-    const CallICFGNode* cs = getSrcCSID(source);
-
+    const NodeID src = getSource();
+    const CallICFGNode* cs = getSrcCSID(src);
+    const bool all = isAllPathReachable(), some = isSomePathReachable();
     bool success = false;
-
-    if(fun->getName() == "SAFEMALLOC")
-    {
-        if(isAllPathReachable() == true && isSomePathReachable() == true)
-            success = true;
-    }
-    else if(fun->getName() == "NFRMALLOC")
-    {
-        if(isAllPathReachable() == false && isSomePathReachable() == false)
-            success = true;
-    }
-    else if(fun->getName() == "PLKMALLOC")
-    {
-        if(isAllPathReachable() == false && isSomePathReachable() == true)
-            success = true;
-    }
-    else if(fun->getName() == "CLKMALLOC")
-    {
-        if(isAllPathReachable() == false && isSomePathReachable() == false)
-            success = true;
-    }
-    else if(fun->getName() == "NFRLEAKFP" || fun->getName() == "PLKLEAKFP"
-            || fun->getName() == "LEAKFN")
-    {
+    const std::string& name = fun->getName();
+    if (name == "SAFEMALLOC")
+        success = all && some;
+    else if (name == "NFRMALLOC" || name == "CLKMALLOC")
+        success = !all && !some;
+    else if (name == "PLKMALLOC")
+        success = !all && some;
+    else if (name == "NFRLEAKFP" || name == "PLKLEAKFP" || name == "LEAKFN")
         return;
-    }
     else
     {
         writeWrnMsg("\t can not validate, check function not found, please put it at the right place!!");
         return;
     }
 
-    std::string funName = source->getFun()->getName();
-
+    const std::string funName = getFun(src)->getName();
     if (success)
     {
-        if ((getSrcCSID(source))->hasLLVMValue())
-        {
-            outs() << sucMsg("\t SUCCESS :") << funName << " check <src id:" << source->getId()
-                   << ", cs id:" << (getSrcCSID(source))->valueOnlyToString() << "> at ("
-                   << cs->getSourceLoc() << ")\n";
-        }
+        if (cs->hasLLVMValue())
+            outs() << sucMsg("\t SUCCESS :") << funName << " check <src id:" << src
+                   << ", cs id:" << cs->valueOnlyToString() << "> at (" << cs->getSourceLoc() << ")\n";
         else
-        {
-            outs() << sucMsg("\t SUCCESS :") << funName<<"\n";
-        }
+            outs() << sucMsg("\t SUCCESS :") << funName << "\n";
     }
     else
     {
-        if ((getSrcCSID(source))->hasLLVMValue())
-        {
-            SVFUtil::errs() << errMsg("\t FAILURE :") << funName << " check <src id:" << source->getId()
-                            << ", cs id:" << (getSrcCSID(source))->valueOnlyToString() << "> at ("
-                            << cs->getSourceLoc() << ")\n";
-            assert(false && "test case failed!");
-        }
+        if (cs->hasLLVMValue())
+            SVFUtil::errs() << errMsg("\t FAILURE :") << funName << " check <src id:" << src
+                            << ", cs id:" << cs->valueOnlyToString() << "> at (" << cs->getSourceLoc() << ")\n";
         else
-        {
-            SVFUtil::errs() << errMsg("\t FAILURE :") << funName <<  "\n";
-            assert(false && "test case failed!");
-        }
+            SVFUtil::errs() << errMsg("\t FAILURE :") << funName << "\n";
+        assert(false && "test case failed!");
     }
 }
 
-void LeakChecker::validateExpectedFailureTests(const SVFGNode* source, const FunObjVar* fun)
+void LeakChecker::validateExpectedFailureTests(const FunObjVar* fun)
 {
-
-    const CallICFGNode* cs = getSrcCSID(source);
-
+    const NodeID src = getSource();
+    const CallICFGNode* cs = getSrcCSID(src);
+    const bool all = isAllPathReachable(), some = isSomePathReachable();
     bool expectedFailure = false;
-
-    if(fun->getName() == "NFRLEAKFP")
-    {
-        if(isAllPathReachable() == false && isSomePathReachable() == false)
-            expectedFailure = true;
-    }
-    else if(fun->getName() == "PLKLEAKFP")
-    {
-        if(isAllPathReachable() == false && isSomePathReachable() == true)
-            expectedFailure = true;
-    }
-    else if(fun->getName() == "LEAKFN")
-    {
-        if(isAllPathReachable() == true && isSomePathReachable() == true)
-            expectedFailure = true;
-    }
-    else if(fun->getName() == "SAFEMALLOC" || fun->getName() == "NFRMALLOC"
-            || fun->getName() == "PLKMALLOC" || fun->getName() == "CLKLEAKFN")
-    {
+    const std::string& name = fun->getName();
+    if (name == "NFRLEAKFP")
+        expectedFailure = !all && !some;
+    else if (name == "PLKLEAKFP")
+        expectedFailure = !all && some;
+    else if (name == "LEAKFN")
+        expectedFailure = all && some;
+    else if (name == "SAFEMALLOC" || name == "NFRMALLOC" || name == "PLKMALLOC" || name == "CLKLEAKFN")
         return;
-    }
     else
     {
         writeWrnMsg("\t can not validate, check function not found, please put it at the right place!!");
         return;
     }
 
-    std::string funName = source->getFun()->getName();
-
+    const std::string funName = getFun(src)->getName();
     if (expectedFailure)
     {
-        if (!(getSrcCSID(source))->hasLLVMValue())
-        {
-            outs() << sucMsg("\t EXPECTED-FAILURE :") << funName <<"\n";
-            return;
-        }
-        outs() << sucMsg("\t EXPECTED-FAILURE :") << funName << " check <src id:" << source->getId()
-               << ", cs id:" << (getSrcCSID(source))->valueOnlyToString() << "> at ("
-               << cs->getSourceLoc() << ")\n";
+        if (!cs->hasLLVMValue())
+            outs() << sucMsg("\t EXPECTED-FAILURE :") << funName << "\n";
+        else
+            outs() << sucMsg("\t EXPECTED-FAILURE :") << funName << " check <src id:" << src
+                   << ", cs id:" << cs->valueOnlyToString() << "> at (" << cs->getSourceLoc() << ")\n";
     }
     else
     {
-        if (!(getSrcCSID(source))->hasLLVMValue())
-        {
-            SVFUtil::errs() << errMsg("\t UNEXPECTED FAILURE :") << funName <<"\n";
-            assert(false && "test case failed!");
-            return;
-        }
-        SVFUtil::errs() << errMsg("\t UNEXPECTED FAILURE :") << funName
-                        << " check <src id:" << source->getId()
-                        << ", cs id:" << (getSrcCSID(source))->valueOnlyToString() << "> at ("
-                        << cs->getSourceLoc() << ")\n";
+        if (!cs->hasLLVMValue())
+            SVFUtil::errs() << errMsg("\t UNEXPECTED FAILURE :") << funName << "\n";
+        else
+            SVFUtil::errs() << errMsg("\t UNEXPECTED FAILURE :") << funName << " check <src id:" << src
+                            << ", cs id:" << cs->valueOnlyToString() << "> at (" << cs->getSourceLoc() << ")\n";
         assert(false && "test case failed!");
     }
 }

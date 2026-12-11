@@ -47,7 +47,7 @@ namespace SVF
 
 class FlowDDA;
 class DDAClient;
-typedef CxtStmtDPItem<SVFGNode> CxtLocDPItem;
+typedef CxtStmtDPItem<NodeID> CxtLocDPItem;
 
 /*!
  * Context-, Flow- Sensitive Demand-driven Analysis
@@ -103,21 +103,21 @@ public:
         return var.get_id();
     }
     /// Handle condition for context or path analysis (backward analysis)
-    virtual bool handleBKCondition(CxtLocDPItem& dpm, const SVFGEdge* edge) override;
+    virtual bool handleBKCondition(CxtLocDPItem& dpm, const VFEdge& edge) override;
 
     /// we exclude concrete heap given the following conditions:
     /// (1) concrete calling context (not involved in recursion and not exceed the maximum context limit)
     /// (2) not inside loop
-    virtual bool isHeapCondMemObj(const CxtVar& var, const StoreSVFGNode* store) override;
+    virtual bool isHeapCondMemObj(const CxtVar& var, Loc store) override;
 
     /// refine indirect call edge
     bool testIndCallReachability(CxtLocDPItem& dpm, const FunObjVar* callee, const CallICFGNode* cs);
 
     /// get callsite id from call, return 0 if it is a spurious call edge
-    CallSiteID getCSIDAtCall(CxtLocDPItem& dpm, const SVFGEdge* edge);
+    CallSiteID getCSIDAtCall(CxtLocDPItem& dpm, const VFEdge& edge);
 
     /// get callsite id from return, return 0 if it is a spurious return edge
-    CallSiteID getCSIDAtRet(CxtLocDPItem& dpm, const SVFGEdge* edge);
+    CallSiteID getCSIDAtRet(CxtLocDPItem& dpm, const VFEdge& edge);
 
 
     /// Pop recursive callsites
@@ -140,7 +140,7 @@ public:
     }
     /// Update call graph.
     //@{
-    virtual void updateCallGraphAndSVFG(const CxtLocDPItem& dpm,const CallICFGNode* cs,SVFGEdgeSet& svfgEdges) override
+    virtual void updateCallGraphAndSVFG(const CxtLocDPItem& dpm,const CallICFGNode* cs,NewEdges& svfgEdges) override
     {
         CallEdgeMap newEdges;
         resolveIndCalls(cs, getBVPointsTo(getCachedPointsTo(dpm)), newEdges);
@@ -157,27 +157,13 @@ public:
     }
     //@}
 
-    /// Return TRUE if this edge is inside a SVFG SCC, i.e., src node and dst node are in the same SCC on the SVFG.
-    inline bool edgeInCallGraphSCC(const SVFGEdge* edge)
-    {
-        const FunObjVar* srcfun = edge->getSrcNode()->getFun();
-        const FunObjVar* dstfun = edge->getDstNode()->getFun();
-
-        if(srcfun && dstfun)
-            return inSameCallGraphSCC(srcfun,dstfun);
-
-        assert(edge->isRetVFGEdge() == false && "should not be an inter-procedural return edge" );
-
-        return false;
-    }
-
     /// processGep node
-    virtual CxtPtSet processGepPts(const GepSVFGNode* gep, const CxtPtSet& srcPts) override;
+    virtual CxtPtSet processGepPts(const GepStmt* gep, const CxtPtSet& srcPts) override;
 
-    /// Handle Address SVFGNode to add proper conditional points-to
-    virtual void handleAddr(CxtPtSet& pts,const CxtLocDPItem& dpm,const AddrSVFGNode* addr) override
+    /// Handle an address statement to add proper conditional points-to
+    virtual void handleAddr(CxtPtSet& pts,const CxtLocDPItem& dpm,const AddrStmt* addr) override
     {
-        NodeID srcID = addr->getSrcNodeID();
+        NodeID srcID = addr->getRHSVarID();
         /// whether this object is set field-insensitive during pre-analysis
         if (isFieldInsensitive(srcID))
             srcID = getFIObjVar(srcID);
@@ -199,16 +185,6 @@ public:
     /// compatible : (e.g., 123 == 123, 123 == 23). not compatible (e.g., 123 != 423)
     virtual inline bool isCondCompatible(const ContextCond& cxt1, const ContextCond& cxt2, bool singleton) const override;
 
-    /// Whether this edge is treated context-insensitively
-    bool isInsensitiveCallRet(const SVFGEdge* edge)
-    {
-        return insensitveEdges.find(edge) != insensitveEdges.end();
-    }
-    /// Return insensitive edge set
-    inline ConstSVFGEdgeSet& getInsensitiveEdgeSet()
-    {
-        return insensitveEdges;
-    }
     /// dump context call strings
     virtual inline void dumpContexts(const ContextCond& cxts)
     {
@@ -221,7 +197,6 @@ public:
     }
 
 private:
-    ConstSVFGEdgeSet insensitveEdges;///< insensitive call-return edges
     FlowDDA* flowDDA;			///< downgrade to flowDDA if out-of-budget
     DDAClient* _client;			///< DDA client
 };

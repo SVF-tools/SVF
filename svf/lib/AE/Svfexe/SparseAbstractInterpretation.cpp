@@ -26,6 +26,7 @@
 #include "Graphs/PAG.h"
 #include "Graphs/SVFG.h"
 #include "MSSA/SVFGBuilder.h"
+#include "Util/Options.h"
 #include "WPA/Andersen.h"
 #include "Util/Options.h"
 
@@ -45,13 +46,13 @@ FullSparseAbstractInterpretation::~FullSparseAbstractInterpretation() = default;
 void FullSparseAbstractInterpretation::buildSVFG()
 {
     // AE reads Obj values only through the route graph, which copies what it
-    // needs from the SVFG. The builder, and with it the SVFG and its MemSSA,
-    // is destroyed on return.
-    SVFGBuilder svfgBuilder(true);
-    svfgBuilder.buildFullSVFG(preAnalysis->getPointerAnalysis());
-    objRoutes = std::make_unique<SparseObjGraph>(
-                    *svfgBuilder.getSVFG(), *pag->getICFG(),
-                    *preAnalysis->getPointerAnalysis(), *pag);
+    // needs from the SVFG. The SVFG and its MemSSA are destroyed on return.
+    BVDataPTAImpl* pta = preAnalysis->getPointerAnalysis();
+    SVFGBuilder builder(true);
+    std::unique_ptr<SVFG> svfg = builder.build(pta, false);
+    objRoutes = std::make_unique<SparseObjGraph>(*svfg, *pag->getICFG(), *pta, *pag);
+    if (Options::DumpSparseObjGraph())
+        objRoutes->dump("sparse_obj_graph");
 }
 
 void FullSparseAbstractInterpretation::mergeFreedAddrs(AbstractState& dst,

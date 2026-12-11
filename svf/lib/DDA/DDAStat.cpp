@@ -30,7 +30,6 @@
 #include "DDA/DDAStat.h"
 #include "DDA/FlowDDA.h"
 #include "DDA/ContextDDA.h"
-#include "Graphs/SVFGStat.h"
 #include "MemoryModel/PointsTo.h"
 
 #include <iomanip>
@@ -294,16 +293,6 @@ void DDAStat::printStatPerQuery(NodeID ptr, const PointsTo& pts)
 
 void DDAStat::printStat(string str)
 {
-
-    if(flowDDA)
-    {
-        FlowDDA::ConstSVFGEdgeSet edgeSet;
-        flowDDA->getSVFG()->getStat()->performSCCStat(edgeSet);
-    }
-    else if(contextDDA)
-    {
-        contextDDA->getSVFG()->getStat()->performSCCStat(contextDDA->getInsensitiveEdgeSet());
-    }
 
     SVFUtil::outs() << "\n****Demand-Driven Pointer Analysis Statistics****\n";
     PTAStat::printStat(str);

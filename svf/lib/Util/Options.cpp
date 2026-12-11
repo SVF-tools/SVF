@@ -182,27 +182,7 @@ const Option<bool> Options::FirstFieldEqBase(
 );
 
 
-// SVFG optimizer (SVFGOPT.cpp)
-const Option<bool> Options::ContextInsensitive(
-    "ci-svfg",
-    "Reduce SVFG into a context-insensitive one",
-    false
-);
-
-const Option<bool> Options::KeepAOFI(
-    "keep-aofi",
-    "Keep formal-in and actual-out parameters",
-    false
-);
-
-const Option<std::string> Options::SelfCycle(
-    "keep-self-cycle",
-    "How to handle self cycle edges: all, context, none",
-    ""
-);
-
-
-// Sparse value-flow graph (VFG.cpp)
+// Sparse value-flow graph (SVFG.cpp)
 const Option<bool> Options::DumpVFG(
     "dump-vfg",
     "Dump dot graph of VFG",
@@ -444,9 +424,9 @@ const Option<bool> Options::SVFGWithIndirectCall(
     false
 );
 
-Option<bool> Options::OPTSVFG(
+const Option<bool> Options::OPTSVFG(
     "opt-svfg",
-    "Optimize SVFG to eliminate formal-in and actual-out",
+    "No effect: accepted for compatibility (the SVFG has no optimised form)",
     false
 );
 
@@ -591,7 +571,7 @@ const Option<bool> Options::PrintPathCond(
 );
 
 
-// SaberSVFGBuilder.cpp
+// SrcSnkDDA.cpp
 const Option<bool> Options::CollectExtRetGlobals(
     "saber-collect-extret-globals",
     "Don't include pointers returned by external function during collecting globals",

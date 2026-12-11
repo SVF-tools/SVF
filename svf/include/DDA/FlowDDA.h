@@ -46,7 +46,7 @@ namespace SVF
 {
 
 class DDAClient;
-typedef StmtDPItem<SVFGNode> LocDPItem;
+typedef StmtDPItem<NodeID> LocDPItem;
 
 /*!
  * Flow sensitive demand-driven analysis on value-flow graph
@@ -78,7 +78,7 @@ public:
     void handleOutOfBudgetDpm(const LocDPItem& dpm);
 
     /// Handle condition for flow analysis (backward analysis)
-    virtual bool handleBKCondition(LocDPItem& dpm, const SVFGEdge* edge) override;
+    virtual bool handleBKCondition(LocDPItem& dpm, const VFEdge& edge) override;
 
     /// refine indirect call edge
     bool testIndCallReachability(LocDPItem& dpm, const FunObjVar* callee, CallSiteID csId);
@@ -104,7 +104,7 @@ public:
     /// (2) not escaped to the scope outside the current function
     /// (3) not inside loop
     /// (4) not involved in recursion
-    virtual bool isHeapCondMemObj(const NodeID& var, const StoreSVFGNode* store) override;
+    virtual bool isHeapCondMemObj(const NodeID& var, Loc store) override;
 
     /// Override parent method
     virtual inline PointsTo getConservativeCPts(const LocDPItem& dpm) override
@@ -116,10 +116,10 @@ public:
     {
         return var;
     }
-    /// Handle Address SVFGNode to add proper points-to
-    virtual inline void handleAddr(PointsTo& pts,const LocDPItem& dpm,const AddrSVFGNode* addr) override
+    /// Handle an address statement to add proper points-to
+    virtual inline void handleAddr(PointsTo& pts,const LocDPItem& dpm,const AddrStmt* addr) override
     {
-        NodeID srcID = addr->getSrcNodeID();
+        NodeID srcID = addr->getRHSVarID();
         /// whether this object is set field-insensitive during pre-analysis
         if (isFieldInsensitive(srcID))
             srcID = getFIObjVar(srcID);
@@ -129,11 +129,11 @@ public:
         DBOUT(DDDA, dpm.dump());
     }
     /// processGep node
-    virtual PointsTo processGepPts(const GepSVFGNode* gep, const PointsTo& srcPts) override;
+    virtual PointsTo processGepPts(const GepStmt* gep, const PointsTo& srcPts) override;
 
     /// Update call graph.
     //@{
-    virtual void updateCallGraphAndSVFG(const LocDPItem& dpm,const CallICFGNode* cs,SVFGEdgeSet& svfgEdges) override
+    virtual void updateCallGraphAndSVFG(const LocDPItem& dpm,const CallICFGNode* cs,NewEdges& svfgEdges) override
     {
         CallEdgeMap newEdges;
         resolveIndCalls(cs, getCachedPointsTo(dpm), newEdges);

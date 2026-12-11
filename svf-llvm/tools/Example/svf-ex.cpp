@@ -97,7 +97,7 @@ void traverseOnICFG(ICFG* icfg, const ICFGNode* iNode)
     }
 }
 
-void dummyVisit(const VFGNode* node)
+void dummyVisit(const SVFG*, SVFG::MemberID)
 {
 
 }
@@ -106,38 +106,30 @@ void dummyVisit(const VFGNode* node)
  */
 void traverseOnVFG(const SVFG* vfg, const ValVar* svfval)
 {
-    if (!vfg->hasDefSVFGNode(svfval))
+    const SVFG::MemberID def = vfg->getDef(svfval);
+    if (def == SVFG::NoMember)
         return;
-    const VFGNode* vNode = vfg->getDefSVFGNode(svfval);
-    FIFOWorkList<const VFGNode*> worklist;
-    Set<const VFGNode*> visited;
-    worklist.push(vNode);
+    FIFOWorkList<SVFG::MemberID> worklist;
+    Set<SVFG::MemberID> visited;
+    worklist.push(def);
 
     /// Traverse along VFG
     while (!worklist.empty())
     {
-        const VFGNode* vNode = worklist.pop();
-        for (VFGNode::const_iterator it = vNode->OutEdgeBegin(), eit =
-                    vNode->OutEdgeEnd(); it != eit; ++it)
+        const SVFG::MemberID node = worklist.pop();
+        vfg->forEachSucc(node, [&](const SVFG::Edge& edge)
         {
-            VFGEdge* edge = *it;
-            VFGNode* succNode = edge->getDstNode();
-            if (visited.find(succNode) == visited.end())
-            {
-                visited.insert(succNode);
-                worklist.push(succNode);
-            }
-        }
+            if (visited.insert(edge.dst).second)
+                worklist.push(edge.dst);
+        });
     }
 
     /// Collect all LLVM Values
-    for(Set<const VFGNode*>::const_iterator it = visited.begin(), eit = visited.end(); it!=eit; ++it)
+    for (SVFG::MemberID node : visited)
     {
-        const VFGNode* node = *it;
-        dummyVisit(node);
-        /// can only query VFGNode involving top-level pointers (starting with % or @ in LLVM IR)
-        /// PAGNode* pNode = vfg->getLHSTopLevPtr(node);
-        /// Value* val = pNode->getValue();
+        dummyVisit(vfg, node);
+        /// can only query nodes involving top-level pointers (starting with % or @ in LLVM IR)
+        /// const SVFVar* pNode = vfg->getLHSTopLevPtr(node);
     }
 }
 
@@ -160,39 +152,31 @@ int main(int argc, char ** argv)
     Andersen* ander = AndersenWaveDiff::createAndersenWaveDiff(pag);
 
 
-    /// Call Graph
-    CallGraph* callgraph = ander->getCallGraph();
-
     /// ICFG
     ICFG* icfg = pag->getICFG();
 
-    /// Value-Flow Graph (VFG)
-    VFG* vfg = new VFG(callgraph);
-
     /// Sparse value-flow graph (SVFG)
     SVFGBuilder svfBuilder;
-    SVFG* svfg = svfBuilder.buildFullSVFG(ander);
+    std::unique_ptr<SVFG> svfg = svfBuilder.build(ander, false);
 
     /// Collect uses of an LLVM Value
     if (Options::PTSPrint())
     {
-        for (const auto& it : *svfg)
+        for (SVFG::MemberID node = 0; node < svfg->getMemberNum(); ++node)
         {
-            const SVFGNode* node = it.second;
-            if (node->getValue())
+            if (const SVFVar* value = svfg->getValue(node))
             {
-                if (const ValVar* valVar = SVFUtil::dyn_cast<ValVar>(node->getValue()))
+                if (const ValVar* valVar = SVFUtil::dyn_cast<ValVar>(value))
                 {
-                    traverseOnVFG(svfg, valVar);
+                    traverseOnVFG(svfg.get(), valVar);
                 }
                 /// Print points-to information
-                printPts(ander, node->getValue());
-                for (const SVFGEdge* edge : node->getOutEdges())
+                printPts(ander, value);
+                svfg->forEachSucc(node, [&](const SVFG::Edge& edge)
                 {
-                    const SVFGNode* node2 = edge->getDstNode();
-                    if (node2->getValue())
-                        aliasQuery(ander, node->getValue(), node2->getValue());
-                }
+                    if (const SVFVar* value2 = svfg->getValue(edge.dst))
+                        aliasQuery(ander, value, value2);
+                });
             }
         }
     }
@@ -208,7 +192,7 @@ int main(int argc, char ** argv)
     }
 
     // clean up memory
-    delete vfg;
+    svfg.reset();
     AndersenWaveDiff::releaseAndersenWaveDiff();
     PAG::releasePAG();
 
