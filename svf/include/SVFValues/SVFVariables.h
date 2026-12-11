@@ -994,10 +994,6 @@ protected:
     {
         loopAndDom = ld;
     }
-    inline bool getIsNotRet() const
-    {
-        return isNotRet;
-    }
     inline const std::vector<const ArgValVar*> &getArgs() const
     {
         return allArgs;
@@ -1016,7 +1012,7 @@ private:
     bool intrinsic; /// return true if this function is an intrinsic function (e.g., llvm.dbg), which does not reside in the application code
     bool isAddrTaken; /// return true if this function is address-taken (for indirect call purposes)
     bool isUncalled;    /// return true if this function is never called
-    bool isNotRet;   /// return true if this function never returns
+    bool mayReturn_;   /// true if a ret inst is definitely reachable (control flow), false if not or we can't know.
     bool supVarArg;    /// return true if this function supports variable arguments
     const SVFFunctionType* funcType; /// FunctionType, which is different from the type (PointerType) of this SVF Function
     SVFLoopAndDomInfo* loopAndDom;  /// the loop and dominate information
@@ -1065,8 +1061,8 @@ public:
         delete bbGraph;
     }
 
-    void initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled, bool notret, bool vararg, const SVFFunctionType *ft,
-                       SVFLoopAndDomInfo *ld, const FunObjVar *real, BasicBlockGraph *bbg,
+    void initFunObjVar(bool decl, bool intrinc, bool addr, bool uncalled, bool mayretval, bool vararg,
+                       const SVFFunctionType *ft, SVFLoopAndDomInfo *ld, const FunObjVar *real, BasicBlockGraph *bbg,
                        const std::vector<const ArgValVar *> &allarg, const SVFBasicBlock *exit);
 
     void setRelDefFun(const FunObjVar *real)
@@ -1105,9 +1101,9 @@ public:
         return isUncalled;
     }
 
-    inline bool hasReturn() const
+    inline bool mayReturn() const
     {
-        return  !isNotRet;
+        return mayReturn_;
     }
 
     /// Returns the FunctionType

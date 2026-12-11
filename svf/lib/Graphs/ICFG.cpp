@@ -112,7 +112,7 @@ const std::string FunExitICFGNode::toString() const
     rawstr << "FunExitICFGNode" << getId();
     rawstr << " {fun: " << fun->getName();
     // ensure the enclosing function has exit basic block
-    if (!isExtCall(fun) && fun->hasReturn())
+    if (!isExtCall(fun) && fun->mayReturn())
         if(const IntraICFGNode* intraICFGNode = dyn_cast<IntraICFGNode>(fun->getExitBB()->front()))
             rawstr << intraICFGNode->getSourceLoc();
     rawstr << "}";

@@ -239,9 +239,6 @@ void PAGBuilder::initSVFBasicBlock(const Function* func)
         {
             if (LLVMUtil::basicBlockHasRetInst(bb))
             {
-                assert((LLVMUtil::functionDoesNotRet(func) ||
-                        SVFUtil::isa<ReturnInst>(bb->back())) &&
-                       "last inst must be return inst");
                 svfFun->setExitBlock(svfbb);
             }
         }
@@ -251,9 +248,6 @@ void PAGBuilder::initSVFBasicBlock(const Function* func)
     if (svfFun->hasBasicBlock() && svfFun->exitBlock == nullptr)
     {
         SVFBasicBlock* retBB = const_cast<SVFBasicBlock*>(svfFun->back());
-        assert((LLVMUtil::functionDoesNotRet(func) ||
-                SVFUtil::isa<ReturnInst>(&func->back().back())) &&
-               "last inst must be return inst");
         svfFun->setExitBlock(retBB);
     }
 }
@@ -345,7 +339,7 @@ void PAGBuilder::createFunObjVars()
         funset.push_back(funObjVar);
 
         funObjVar->initFunObjVar(fun->isDeclaration(), LLVMUtil::isIntrinsicFun(fun), fun->hasAddressTaken(),
-                                 LLVMUtil::isUncalledFunction(fun), LLVMUtil::functionDoesNotRet(fun), fun->isVarArg(),
+                                 LLVMUtil::isUncalledFunction(fun), LLVMUtil::mayReturn(fun), fun->isVarArg(),
                                  SVFUtil::cast<SVFFunctionType>(llvmModuleSet()->getSVFType(fun->getFunctionType())),
                                  new SVFLoopAndDomInfo, nullptr, nullptr,
                                  {}, nullptr);
