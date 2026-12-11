@@ -524,8 +524,8 @@ void PAGBuilder::initialiseNodes()
     DBOUT(DPAGBuild, outs() << "Initialise PAG Nodes ...\n");
 
     const SVFType *i32ty = llvmModuleSet()->getSVFType(
-        IntegerType::get(llvmModuleSet()->getContext(), 32)
-    );
+                               IntegerType::get(llvmModuleSet()->getContext(), 32)
+                           );
 
     ObjTypeInfo* blackholeTypeInfo = pag->createObjTypeInfo(i32ty);
     blackholeTypeInfo->setNumOfElements(0);
