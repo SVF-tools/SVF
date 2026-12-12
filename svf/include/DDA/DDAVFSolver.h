@@ -31,9 +31,11 @@
 #define VALUEFLOWDDA_H_
 
 #include <algorithm>
+#include <memory>
+#include <vector>
 
 #include "DDA/DDAStat.h"
-#include "Graphs/SCC.h"
+#include "Graphs/SVFG.h"
 #include "MSSA/SVFGBuilder.h"
 #include "MemoryModel/PointsTo.h"
 #include "WPA/Andersen.h"
@@ -44,13 +46,17 @@ namespace SVF
 
 /*!
  * Value-Flow Based Demand-Driven Points-to Analysis
+ *
+ * Runs on a pointer-only SVFG; a location (DPIm::getLoc) is a member ID.
  */
 template<class CVar, class CPtSet, class DPIm>
 class DDAVFSolver
 {
     friend class DDAStat;
 public:
-    typedef SCCDetection<SVFG*> SVFGSCC;
+    typedef SVFG::MemberID Loc;
+    typedef SVFG::Edge VFEdge;
+    typedef std::vector<SVFG::NewEdge> NewEdges;
     typedef SCCDetection<CallGraph*> CallGraphSCC;
     typedef CallGraphEdge::CallInstSet CallInstSet;
     typedef PAG::CallSiteSet CallSiteSet;
@@ -59,33 +65,16 @@ public:
     typedef OrderedMap<DPIm,CVar> DPMToCVarMap;
     typedef OrderedMap<DPIm,DPIm> DPMToDPMMap;
     typedef OrderedMap<NodeID, DPTItemSet> LocToDPMVecMap;
-    typedef OrderedSet<const SVFGEdge* > ConstSVFGEdgeSet;
-    typedef SVFGEdge::SVFGEdgeSetTy SVFGEdgeSet;
-    typedef OrderedMap<const SVFGNode*, DPTItemSet> StoreToPMSetMap;
+    typedef OrderedMap<Loc, DPTItemSet> StoreToPMSetMap;
 
     ///Constructor
-    DDAVFSolver(): outOfBudgetQuery(false),_pag(nullptr),_svfg(nullptr),_ander(nullptr),_callGraph(nullptr), _callGraphSCC(nullptr), _svfgSCC(nullptr), ddaStat(nullptr)
+    DDAVFSolver(): outOfBudgetQuery(false),_pag(nullptr),_ander(nullptr),_callGraph(nullptr), _callGraphSCC(nullptr), ddaStat(nullptr)
     {
     }
     /// Destructor
     virtual ~DDAVFSolver()
     {
-        if(_ander != nullptr)
-        {
-            // AndersenWaveDiff::releaseAndersenWaveDiff();
-            _ander = nullptr;
-        }
-
-        if (_svfg != nullptr)
-        {
-            // DDASVFGBuilder::releaseDDASVFG();
-            _svfg = nullptr;
-        }
-
-        if (_svfgSCC != nullptr)
-            delete _svfgSCC;
-        _svfgSCC = nullptr;
-
+        _ander = nullptr;
         _callGraph = nullptr;
         _callGraphSCC = nullptr;
     }
@@ -94,8 +83,8 @@ public:
     {
         return candidateQueries;
     }
-    /// Given CVar and location (SVFGNode) return a new DPItem
-    virtual inline DPIm getDPIm(const CVar& var, const SVFGNode* loc) const
+    /// Given CVar and location return a new DPItem
+    virtual inline DPIm getDPIm(const CVar& var, Loc loc) const
     {
         DPIm dpm(var,loc);
         return dpm;
@@ -116,15 +105,10 @@ public:
     {
         pts.set(var);
     }
-    /// Return SVFG
+    /// Return the value-flow graph
     inline SVFG* getSVFG() const
     {
-        return _svfg;
-    }
-    /// Return SVFGSCC
-    inline SVFGSCC* getSVFGSCC() const
-    {
-        return _svfgSCC;
+        return _svfg.get();
     }
     // Dump cptsSet
     inline void dumpCPtSet(const CPtSet& cpts) const
@@ -168,44 +152,67 @@ public:
     }
 
 protected:
+    inline SVFValue::GNodeK getKind(Loc loc) const
+    {
+        return _svfg->getKind(loc);
+    }
+    inline bool isStore(Loc loc) const
+    {
+        return getKind(loc) == SVFValue::Store;
+    }
+    inline bool isLoad(Loc loc) const
+    {
+        return getKind(loc) == SVFValue::Load;
+    }
+
     /// Handle single statement
     virtual void handleSingleStatement(const DPIm& dpm, CPtSet& pts)
     {
         /// resolve function pointer first at indirect callsite
         resolveFunPtr(dpm);
 
-        const SVFGNode* node = dpm.getLoc();
-        if(SVFUtil::isa<AddrSVFGNode>(node))
+        const Loc node = dpm.getLoc();
+        switch (getKind(node))
         {
-            handleAddr(pts,dpm,SVFUtil::cast<AddrSVFGNode>(node));
-        }
-        else if (SVFUtil::isa<CopySVFGNode, PHISVFGNode, ActualParmSVFGNode,
-                 FormalParmSVFGNode, ActualRetSVFGNode,
-                 FormalRetSVFGNode, NullPtrSVFGNode>(node))
-        {
+        case SVFValue::Addr:
+            handleAddr(pts,dpm,SVFUtil::cast<AddrStmt>(_svfg->getStmt(node)));
+            break;
+        case SVFValue::Copy:
+        case SVFValue::TPhi:
+        case SVFValue::TIntraPhi:
+        case SVFValue::TInterPhi:
+        case SVFValue::AParm:
+        case SVFValue::FParm:
+        case SVFValue::ARet:
+        case SVFValue::FRet:
+        case SVFValue::NPtr:
             backtraceAlongDirectVF(pts,dpm);
-        }
-        else if(SVFUtil::isa<GepSVFGNode>(node))
+            break;
+        case SVFValue::Gep:
         {
             CPtSet gepPts;
             backtraceAlongDirectVF(gepPts,dpm);
-            unionDDAPts(pts, processGepPts(SVFUtil::cast<GepSVFGNode>(node),gepPts));
+            unionDDAPts(pts, processGepPts(SVFUtil::cast<GepStmt>(_svfg->getStmt(node)),gepPts));
+            break;
         }
-        else if(const LoadSVFGNode* load = SVFUtil::dyn_cast<LoadSVFGNode>(node))
+        case SVFValue::Load:
         {
-            if(load->getDstNode()->isPointer() == false)
+            const LoadStmt* load = SVFUtil::cast<LoadStmt>(_svfg->getStmt(node));
+            if(load->getLHSVar()->isPointer() == false)
                 return;
 
             CPtSet loadpts;
             startNewPTCompFromLoadSrc(loadpts,dpm);
             for(typename CPtSet::iterator it = loadpts.begin(), eit = loadpts.end(); it!=eit; ++it)
             {
-                backtraceAlongIndirectVF(pts,getDPImWithOldCond(dpm,*it,load));
+                backtraceAlongIndirectVF(pts,getDPImWithOldCond(dpm,*it,node));
             }
+            break;
         }
-        else if(const StoreSVFGNode* store = SVFUtil::dyn_cast<StoreSVFGNode>(node))
+        case SVFValue::Store:
         {
-            if(store->getSrcNode()->isPointer() == false)
+            const StoreStmt* store = SVFUtil::cast<StoreStmt>(_svfg->getStmt(node));
+            if(store->getRHSVar()->isPointer() == false)
                 return;
 
             if(isMustAlias(getLoadDpm(dpm),dpm))
@@ -225,17 +232,17 @@ protected:
                 {
                     if(propagateViaObj(*it,getLoadCVar(dpm)))
                     {
-                        backtraceToStoreSrc(pts,getDPImWithOldCond(dpm,*it,store));
+                        backtraceToStoreSrc(pts,getDPImWithOldCond(dpm,*it,node));
 
-                        if(isStrongUpdate(storepts,store))
+                        if(isStrongUpdate(storepts,node))
                         {
                             DBOUT(DDDA, SVFUtil::outs() << "backward strong update for obj " << dpm.getCurNodeID() << "\n");
-                            DOSTAT(addSUStat(dpm,store);)
+                            DOSTAT(addSUStat(dpm,node);)
                         }
                         else
                         {
-                            DOSTAT(rmSUStat(dpm,store);)
-                            backtraceAlongIndirectVF(pts,getDPImWithOldCond(dpm,*it,store));
+                            DOSTAT(rmSUStat(dpm,node);)
+                            backtraceAlongIndirectVF(pts,getDPImWithOldCond(dpm,*it,node));
                         }
                     }
                     else
@@ -244,20 +251,28 @@ protected:
                     }
                 }
             }
+            break;
         }
-        else if(SVFUtil::isa<MRSVFGNode>(node))
-        {
-            backtraceAlongIndirectVF(pts,dpm);
+        default:
+            if (SVFG::isMRKind(getKind(node)))
+                backtraceAlongIndirectVF(pts,dpm);
+            else
+                assert(false && "unexpected kind of SVFG nodes");
         }
-        else
-            assert(false && "unexpected kind of SVFG nodes");
     }
+
+    /// A value-flow edge reaching a traversed location, for recomputation.
+    struct AffectedEdge
+    {
+        Loc dst;
+        bool indirect;
+    };
 
     /// recompute points-to for value-flow cycles and indirect calls
     void reCompute(const DPIm& dpm)
     {
         /// re-compute due to indirect calls
-        SVFGEdgeSet newIndirectEdges;
+        NewEdges newIndirectEdges;
         if(_pag->isFunPtr(dpm.getCurNodeID()))
         {
             const CallSiteSet& csSet = _pag->getIndCallSites(dpm.getCurNodeID());
@@ -267,21 +282,26 @@ protected:
         /// callgraph scc detection for local variable in recursion
         if(!newIndirectEdges.empty())
             _callGraphSCC->find();
-        reComputeForEdges(dpm,newIndirectEdges,true);
+        std::vector<AffectedEdge> edges;
+        for (const SVFG::NewEdge& e : newIndirectEdges)
+            edges.push_back(AffectedEdge{e.dst, !SVFG::isDirectEdge(e.kind)});
+        reComputeForEdges(dpm,edges,true);
 
         /// re-compute for transitive closures
-        SVFGEdgeSet edgeSet(dpm.getLoc()->getOutEdges());
-        reComputeForEdges(dpm,edgeSet,false);
+        edges.clear();
+        _svfg->forEachSucc(dpm.getLoc(), [&](const VFEdge& e)
+        {
+            edges.push_back(AffectedEdge{e.dst, !SVFG::isDirectEdge(e.kind)});
+        });
+        reComputeForEdges(dpm,edges,false);
     }
 
     /// Traverse along out edges to find all nodes which may be affected by locDPM.
-    void reComputeForEdges(const DPIm& dpm, const SVFGEdgeSet& edgeSet, bool indirectCall = false)
+    void reComputeForEdges(const DPIm& dpm, const std::vector<AffectedEdge>& edgeSet, bool indirectCall = false)
     {
-        for (SVFGNode::const_iterator it = edgeSet.begin(), eit = edgeSet.end(); it != eit; ++it)
+        for (const AffectedEdge& edge : edgeSet)
         {
-            const SVFGEdge* edge = *it;
-            const SVFGNode* dst = edge->getDstNode();
-            typename LocToDPMVecMap::const_iterator locIt = getLocToDPMVecMap().find(dst->getId());
+            typename LocToDPMVecMap::const_iterator locIt = getLocToDPMVecMap().find(edge.dst);
             /// Only collect nodes we have traversed
             if (locIt == getLocToDPMVecMap().end())
                 continue;
@@ -289,7 +309,7 @@ protected:
             for(typename DPTItemSet::const_iterator it = dpmSet.begin(),eit = dpmSet.end(); it!=eit; ++it)
             {
                 const DPIm& dstDpm = *it;
-                if(!indirectCall && SVFUtil::isa<IndirectSVFGEdge>(edge) && !SVFUtil::isa<LoadSVFGNode>(edge->getDstNode()))
+                if(!indirectCall && edge.indirect && !isLoad(edge.dst))
                 {
                     if(dstDpm.getCurNodeID() == dpm.getCurNodeID())
                     {
@@ -315,12 +335,13 @@ protected:
         }
     }
 
-    /// Build SVFG
+    /// Build the pointer-only value-flow graph on Andersen's analysis
     virtual inline void buildSVFG(PAG* pag)
     {
         _ander = AndersenWaveDiff::createAndersenWaveDiff(pag);
-        _svfg = svfgBuilder.buildPTROnlySVFG(_ander);
-        _pag = _svfg->getPAG();
+        SVFGBuilder builder;
+        _svfg = builder.build(_ander, true);
+        _pag = pag;
     }
     /// Reset visited map for next points-to query
     virtual inline void resetQuery()
@@ -345,47 +366,47 @@ protected:
                     clearbkVisited(*dit);
         }
     }
-    /// GetDefinition SVFG
-    inline const SVFGNode* getDefSVFGNode(const ValVar* valVar) const
+    /// Definition of a top-level variable
+    inline Loc getDefSVFGNode(const ValVar* valVar) const
     {
-        return getSVFG()->getDefSVFGNode(valVar);
+        const Loc def = _svfg->getDef(valVar);
+        assert(def != SVFG::NoMember && "no definition");
+        return def;
     }
     /// Backward traverse along indirect value flows
     void backtraceAlongIndirectVF(CPtSet& pts, const DPIm& oldDpm)
     {
-        const SVFGNode* node = oldDpm.getLoc();
         NodeID obj = oldDpm.getCurNodeID();
         if (_pag->isConstantObj(obj))
             return;
-        const SVFGEdgeSet edgeSet(node->getInEdges());
-        for (SVFGNode::const_iterator it = edgeSet.begin(), eit = edgeSet.end(); it != eit; ++it)
+        // Collect first: resolving calls while traversing adds edges.
+        std::vector<VFEdge> edges;
+        _svfg->forEachPred(oldDpm.getLoc(), [&](const VFEdge& e)
         {
-            if(const IndirectSVFGEdge* indirEdge = SVFUtil::dyn_cast<IndirectSVFGEdge>(*it))
-            {
-                const NodeBS& guard = indirEdge->getPointsTo();
-                if(guard.test(obj))
-                {
-                    DBOUT(DDDA, SVFUtil::outs() << "\t\t==backtrace indirectVF svfgNode " <<
-                          indirEdge->getDstID() << " --> " << indirEdge->getSrcID() << "\n");
-                    backwardPropDpm(pts,oldDpm.getCurNodeID(),oldDpm,indirEdge);
-                }
-            }
+            if (!SVFG::isDirectEdge(e.kind) && e.label->test(obj))
+                edges.push_back(VFEdge{e.src, e.dst, e.kind, e.csId, nullptr});
+        });
+        for (const VFEdge& edge : edges)
+        {
+            DBOUT(DDDA, SVFUtil::outs() << "\t\t==backtrace indirectVF svfgNode " <<
+                  edge.dst << " --> " << edge.src << "\n");
+            backwardPropDpm(pts,oldDpm.getCurNodeID(),oldDpm,edge);
         }
     }
     /// Backward traverse along direct value flows
     void backtraceAlongDirectVF(CPtSet& pts, const DPIm& oldDpm)
     {
-        const SVFGNode* node = oldDpm.getLoc();
-        const SVFGEdgeSet edgeSet(node->getInEdges());
-        for (SVFGNode::const_iterator it = edgeSet.begin(), eit = edgeSet.end(); it != eit; ++it)
+        std::vector<VFEdge> edges;
+        _svfg->forEachPred(oldDpm.getLoc(), [&](const VFEdge& e)
         {
-            if(const DirectSVFGEdge* dirEdge = SVFUtil::dyn_cast<DirectSVFGEdge>(*it))
-            {
-                DBOUT(DDDA, SVFUtil::outs() << "\t\t==backtrace directVF svfgNode " <<
-                      dirEdge->getDstID() << " --> " << dirEdge->getSrcID() << "\n");
-                const SVFGNode* srcNode = dirEdge->getSrcNode();
-                backwardPropDpm(pts,getSVFG()->getLHSTopLevPtr(srcNode)->getId(),oldDpm,dirEdge);
-            }
+            if (SVFG::isDirectEdge(e.kind))
+                edges.push_back(e);
+        });
+        for (const VFEdge& edge : edges)
+        {
+            DBOUT(DDDA, SVFUtil::outs() << "\t\t==backtrace directVF svfgNode " <<
+                  edge.dst << " --> " << edge.src << "\n");
+            backwardPropDpm(pts,_svfg->getLHSTopLevPtr(edge.src)->getId(),oldDpm,edge);
         }
     }
 
@@ -393,54 +414,51 @@ protected:
     ///@{
     inline void startNewPTCompFromLoadSrc(CPtSet& pts, const DPIm& oldDpm)
     {
-        const LoadSVFGNode* load = SVFUtil::cast<LoadSVFGNode>(oldDpm.getLoc());
-        const SVFGNode* loadSrc = getDefSVFGNode(load->getSrcNode());
+        const Loc load = oldDpm.getLoc();
+        const LoadStmt* stmt = SVFUtil::cast<LoadStmt>(_svfg->getStmt(load));
+        const Loc loadSrc = getDefSVFGNode(stmt->getRHSVar());
         DBOUT(DDDA, SVFUtil::outs() << "!##start new computation from loadSrc svfgNode " <<
-              load->getId() << " --> " << loadSrc->getId() << "\n");
-        const SVFGEdge* edge = getSVFG()->getIntraVFGEdge(loadSrc,load,SVFGEdge::IntraDirectVF);
-        assert(edge && "Edge not found!!");
-        backwardPropDpm(pts,load->getSrcNodeID(),oldDpm,edge);
+              load << " --> " << loadSrc << "\n");
+        backwardPropDpm(pts,stmt->getRHSVarID(),oldDpm,VFEdge{loadSrc, load, SVFG::IntraDir, 0, nullptr});
 
     }
     inline void startNewPTCompFromStoreDst(CPtSet& pts, const DPIm& oldDpm)
     {
-        const StoreSVFGNode* store = SVFUtil::cast<StoreSVFGNode>(oldDpm.getLoc());
-        const SVFGNode* storeDst = getDefSVFGNode(store->getDstNode());
+        const Loc store = oldDpm.getLoc();
+        const StoreStmt* stmt = SVFUtil::cast<StoreStmt>(_svfg->getStmt(store));
+        const Loc storeDst = getDefSVFGNode(stmt->getLHSVar());
         DBOUT(DDDA, SVFUtil::outs() << "!##start new computation from storeDst svfgNode " <<
-              store->getId() << " --> " << storeDst->getId() << "\n");
-        const SVFGEdge* edge = getSVFG()->getIntraVFGEdge(storeDst,store,SVFGEdge::IntraDirectVF);
-        assert(edge && "Edge not found!!");
-        backwardPropDpm(pts,store->getDstNodeID(),oldDpm,edge);
+              store << " --> " << storeDst << "\n");
+        backwardPropDpm(pts,stmt->getLHSVarID(),oldDpm,VFEdge{storeDst, store, SVFG::IntraDir, 0, nullptr});
     }
     inline void backtraceToStoreSrc(CPtSet& pts, const DPIm& oldDpm)
     {
-        const StoreSVFGNode* store = SVFUtil::cast<StoreSVFGNode>(oldDpm.getLoc());
-        const SVFGNode* storeSrc = getDefSVFGNode(store->getSrcNode());
-        DBOUT(DDDA, SVFUtil::outs() << "++backtrace to storeSrc from svfgNode " << getLoadDpm(oldDpm).getLoc()->getId() << " to "<<
-              store->getId() << " to " << storeSrc->getId() <<"\n");
-        const SVFGEdge* edge = getSVFG()->getIntraVFGEdge(storeSrc,store,SVFGEdge::IntraDirectVF);
-        assert(edge && "Edge not found!!");
-        backwardPropDpm(pts,store->getSrcNodeID(),oldDpm,edge);
+        const Loc store = oldDpm.getLoc();
+        const StoreStmt* stmt = SVFUtil::cast<StoreStmt>(_svfg->getStmt(store));
+        const Loc storeSrc = getDefSVFGNode(stmt->getRHSVar());
+        DBOUT(DDDA, SVFUtil::outs() << "++backtrace to storeSrc from svfgNode " << getLoadDpm(oldDpm).getLoc() << " to "<<
+              store << " to " << storeSrc <<"\n");
+        backwardPropDpm(pts,stmt->getRHSVarID(),oldDpm,VFEdge{storeSrc, store, SVFG::IntraDir, 0, nullptr});
     }
     //@}
 
     /// dpm transit during backward tracing
-    virtual void backwardPropDpm(CPtSet& pts, NodeID ptr,const DPIm& oldDpm,const SVFGEdge* edge)
+    virtual void backwardPropDpm(CPtSet& pts, NodeID ptr,const DPIm& oldDpm,const VFEdge& edge)
     {
         DPIm dpm(oldDpm);
-        dpm.setLocVar(edge->getSrcNode(),ptr);
+        dpm.setLocVar(edge.src,ptr);
         DOTIMESTAT(double start = DDAStat::getClk(true));
         /// handle context-/path- sensitivity
         if(handleBKCondition(dpm,edge)==false)
         {
             DOTIMESTAT(ddaStat->_TotalTimeOfBKCondition += DDAStat::getClk(true) - start);
-            DBOUT(DDDA, SVFUtil::outs() << "\t!!! infeasible path svfgNode: " << edge->getDstID() << " --| " << edge->getSrcID() << "\n");
+            DBOUT(DDDA, SVFUtil::outs() << "\t!!! infeasible path svfgNode: " << edge.dst << " --| " << edge.src << "\n");
             DOSTAT(ddaStat->_NumOfInfeasiblePath++);
             return;
         }
 
         /// record the source of load dpm
-        if(SVFUtil::isa<IndirectSVFGEdge>(edge))
+        if(!SVFG::isDirectEdge(edge.kind))
             addLoadDpmAndCVar(dpm,getLoadDpm(oldDpm),getLoadCVar(oldDpm));
 
         DOSTAT(ddaStat->_NumOfDPM++);
@@ -453,7 +471,7 @@ protected:
         return false;
     }
     /// Return TRUE if this is a strong update STORE statement.
-    virtual bool isStrongUpdate(const CPtSet& dstCPSet, const StoreSVFGNode* store)
+    virtual bool isStrongUpdate(const CPtSet& dstCPSet, Loc store)
     {
         if (dstCPSet.count() == 1)
         {
@@ -493,17 +511,17 @@ protected:
     /// resolve function pointer
     void resolveFunPtr(const DPIm& dpm)
     {
-        if(const CallICFGNode* cbn= getSVFG()->isCallSiteRetSVFGNode(dpm.getLoc()))
+        if(const CallICFGNode* cbn= _svfg->isCallSiteRet(dpm.getLoc()))
         {
             if(_pag->isIndirectCallSites(cbn))
             {
                 NodeID funPtr = _pag->getFunPtr(cbn);
                 DPIm funPtrDpm(dpm);
-                funPtrDpm.setLocVar(getSVFG()->getDefSVFGNode(_pag->getValVar(funPtr)),funPtr);
+                funPtrDpm.setLocVar(getDefSVFGNode(_pag->getValVar(funPtr)),funPtr);
                 findPT(funPtrDpm);
             }
         }
-        else if(const FunObjVar* fun = getSVFG()->isFunEntrySVFGNode(dpm.getLoc()))
+        else if(const FunObjVar* fun = _svfg->isFunEntry(dpm.getLoc()))
         {
             CallInstSet csSet;
             /// use pre-analysis call graph to approximate all potential callsites
@@ -512,7 +530,7 @@ protected:
             {
                 NodeID funPtr = _pag->getFunPtr(*it);
                 DPIm funPtrDpm(dpm);
-                funPtrDpm.setLocVar(getSVFG()->getDefSVFGNode(_pag->getValVar(funPtr)),funPtr);
+                funPtrDpm.setLocVar(getDefSVFGNode(_pag->getValVar(funPtr)),funPtr);
                 findPT(funPtrDpm);
             }
         }
@@ -522,18 +540,18 @@ protected:
     /// Get variable ID (PAGNodeID) according to CVar
     virtual NodeID getPtrNodeID(const CVar& var) const = 0;
     /// ProcessGep node to generate field object nodes of a struct
-    virtual CPtSet processGepPts(const GepSVFGNode* gep, const CPtSet& srcPts) = 0;
-    /// Handle AddrSVFGNode to add proper points-to
-    virtual void handleAddr(CPtSet& pts,const DPIm& dpm,const AddrSVFGNode* addr) = 0;
+    virtual CPtSet processGepPts(const GepStmt* gep, const CPtSet& srcPts) = 0;
+    /// Handle an address statement to add proper points-to
+    virtual void handleAddr(CPtSet& pts,const DPIm& dpm,const AddrStmt* addr) = 0;
     /// Get conservative points-to results when the query is out of budget
     virtual CPtSet getConservativeCPts(const DPIm& dpm) = 0;
     /// Handle condition for context or path analysis (backward analysis)
-    virtual inline bool handleBKCondition(DPIm&, const SVFGEdge*)
+    virtual inline bool handleBKCondition(DPIm&, const VFEdge&)
     {
         return true;
     }
     /// Update call graph
-    virtual inline void updateCallGraphAndSVFG(const DPIm&, const CallICFGNode*, SVFGEdgeSet&) {}
+    virtual inline void updateCallGraphAndSVFG(const DPIm&, const CallICFGNode*, NewEdges&) {}
     //@}
 
     ///Visited flags to avoid cycles
@@ -582,48 +600,24 @@ protected:
     //@}
 
     /// Whether this is a top-level pointer statement
-    inline bool isTopLevelPtrStmt(const SVFGNode* stmt)
+    inline bool isTopLevelPtrStmt(Loc stmt)
     {
-        return !SVFUtil::isa<StoreSVFGNode, MRSVFGNode>(stmt);
+        return !isStore(stmt) && !SVFG::isMRKind(getKind(stmt));
     }
     /// Return dpm with old context and path conditions
-    virtual inline DPIm getDPImWithOldCond(const DPIm& oldDpm,const CVar& var, const SVFGNode* loc)
+    virtual inline DPIm getDPImWithOldCond(const DPIm& oldDpm,const CVar& var, Loc loc)
     {
         DPIm dpm(oldDpm);
         dpm.setLocVar(loc,getPtrNodeID(var));
 
-        if(SVFUtil::isa<StoreSVFGNode>(loc))
+        if(isStore(loc))
             addLoadDpmAndCVar(dpm,getLoadDpm(oldDpm),var);
 
-        if(SVFUtil::isa<LoadSVFGNode>(loc))
+        if(isLoad(loc))
             addLoadDpmAndCVar(dpm,oldDpm,var);
 
         DOSTAT(ddaStat->_NumOfDPM++);
         return dpm;
-    }
-    /// SVFG SCC detection
-    inline void SVFGSCCDetection()
-    {
-        if(_svfgSCC==nullptr)
-        {
-            _svfgSCC = new SVFGSCC(getSVFG());
-        }
-        _svfgSCC->find();
-    }
-    /// Get SCC rep node of a SVFG node.
-    inline NodeID getSVFGSCCRepNode(NodeID id)
-    {
-        return _svfgSCC->repNode(id);
-    }
-    /// Return whether this SVFGNode is in cycle
-    inline bool isSVFGNodeInCycle(const SVFGNode* node)
-    {
-        return _svfgSCC->isInCycle(node->getId());
-    }
-    /// Return TRUE if this edge is inside a SVFG SCC, i.e., src node and dst node are in the same SCC on the SVFG.
-    inline bool edgeInSVFGSCC(const SVFGEdge* edge)
-    {
-        return (getSVFGSCCRepNode(edge->getSrcID()) == getSVFGSCCRepNode(edge->getDstID()));
     }
     /// Set callgraph
     inline void setCallGraph (CallGraph* cg)
@@ -637,7 +631,7 @@ protected:
     }
     /// Check heap and array object
     //@{
-    virtual inline bool isHeapCondMemObj(const CVar& var, const StoreSVFGNode*)
+    virtual inline bool isHeapCondMemObj(const CVar& var, Loc)
     {
         const BaseObjVar* pVar = _pag->getBaseObject(getPtrNodeID(var));
         return pVar && SVFUtil::isa<HeapObjVar, DummyObjVar>(pVar);
@@ -656,24 +650,15 @@ protected:
     }
     //@}
 private:
-    /// Map a SVFGNode to its dpms for handling value-flow cycles
+    /// Map a location to its dpms for handling value-flow cycles
     //@{
     inline const LocToDPMVecMap& getLocToDPMVecMap() const
     {
         return locToDpmSetMap;
     }
-    inline const DPTItemSet& getDpmSetAtLoc(const SVFGNode* loc)
-    {
-        return locToDpmSetMap[loc->getId()];
-    }
     inline void addDpmToLoc(const DPIm& dpm)
     {
-        locToDpmSetMap[dpm.getLoc()->getId()].insert(dpm);
-    }
-    inline void removeDpmFromLoc(const DPIm& dpm)
-    {
-        assert(dpm == locToDpmSetMap[dpm.getLoc()].back() && "dpm not match with the end of vector");
-        locToDpmSetMap[dpm.getLoc()->getId()].erase(dpm);
+        locToDpmSetMap[dpm.getLoc()].insert(dpm);
     }
     //@}
 protected:
@@ -751,34 +736,33 @@ protected:
         return ddaStat;
     }
     /// stat strong updates num
-    inline void addSUStat(const DPIm& dpm, const SVFGNode* node)
+    inline void addSUStat(const DPIm& dpm, Loc node)
     {
         if (storeToDPMs[node].insert(dpm).second)
         {
             ddaStat->_NumOfStrongUpdates++;
-            ddaStat->_StrongUpdateStores.set(node->getId());
+            ddaStat->_StrongUpdateStores.set(node);
         }
     }
     /// remove strong updates num if the dpm goes to weak updates branch
-    inline void rmSUStat(const DPIm& dpm, const SVFGNode* node)
+    inline void rmSUStat(const DPIm& dpm, Loc node)
     {
         DPTItemSet& dpmSet = storeToDPMs[node];
         if (dpmSet.erase(dpm))
         {
             ddaStat->_NumOfStrongUpdates--;
             if(dpmSet.empty())
-                ddaStat->_StrongUpdateStores.reset(node->getId());
+                ddaStat->_StrongUpdateStores.reset(node);
         }
     }
 
     bool outOfBudgetQuery;			///< Whether the current query is out of step limits
     PAG* _pag;						///< PAG
-    SVFG* _svfg;					///< SVFG
+    std::unique_ptr<SVFG> _svfg;	///< pointer-only value-flow graph
     AndersenWaveDiff* _ander;		///< Andersen's analysis
     NodeBS candidateQueries;		///< candidate pointers;
     CallGraph* _callGraph;		///< PTACallGraph
     CallGraphSCC* _callGraphSCC;	///< SCC for PTACallGraph
-    SVFGSCC* _svfgSCC;				///< SCC for SVFG
     DPTItemSet backwardVisited;		///< visited map during backward traversing
     DPImToCPtSetMap dpmToTLCPtSetMap;	///< points-to caching map for top-level vars
     DPImToCPtSetMap dpmToADCPtSetMap;	///< points-to caching map for address-taken vars
@@ -788,7 +772,6 @@ protected:
     DPTItemSet outOfBudgetDpms;		///< out of budget dpm set
     StoreToPMSetMap storeToDPMs;	///< map store to set of DPM which have been stong updated there
     DDAStat* ddaStat;				///< DDA stat
-    SVFGBuilder svfgBuilder;			///< SVFG Builder
 };
 
 } // End namespace SVF

@@ -35,7 +35,7 @@
 #include "MTA/LockAnalysis.h"
 #include "MTA/MTAStat.h"
 #include "MTA/MTASVFGBuilder.h"
-#include "MTA/FSMPTA.h"
+#include "MTA/ThreadAwareVFG.h"
 #include "MTA/MTASlicer.h"
 #include "WPA/Andersen.h"
 #include "Graphs/ThreadCallGraph.h"
@@ -468,18 +468,10 @@ void SlicedMTA::reportOriginalStatistics(PAG* pag)
 }
 
 std::set<const ICFGNode*> SlicedMTA::collectICFGNodes(
-    SVFG* svfg, const NodeBS& svfgNodeIds)
+    const ThreadAwareVFG* vfg, const NodeBS& vfgNodeIds)
 {
     std::set<const ICFGNode*> nodes;
-    for (NodeID id : svfgNodeIds)
-    {
-        if (!svfg->hasSVFGNode(id))
-            continue;
-        if (const StmtVFGNode* stmtNode =
-                    SVFUtil::dyn_cast<StmtVFGNode>(svfg->getSVFGNode(id)))
-            if (stmtNode->getICFGNode() != nullptr)
-                nodes.insert(stmtNode->getICFGNode());
-    }
+    vfg->collectStmtICFGNodes(vfgNodeIds, nodes);
     return nodes;
 }
 
@@ -615,16 +607,14 @@ void SlicedMTA::buildPreAnalysisSVFG()
         tcg->updateCallGraph(preAndersen);
         tcg->updateJoinEdge(preAndersen);
     }
-    preSVFGBuilder = std::make_unique<MTASVFGBuilder>(
-                         mhp.get(), lockAnalysis.get(),
-                         MTASVFGBuilder::InterferenceEdgeMode::SlicingOnly);
     // The Pre-TVF overlay is sliced, never solved: omit its interference-edge
     // labels. Main-TVF labels are added after the pre overlay is removed.
-    preSVFG = preSVFGBuilder->buildPTROnlySVFG(preAndersen);
+    preVFG = std::make_unique<ThreadAwareVFG>(
+                 preAndersen, mhp.get(), lockAnalysis.get());
     if (isMTAStatEnabled())
-        SVFUtil::outs() << "[BaseSVFG] built once: " << preSVFG->getSVFGNodeNum()
+        SVFUtil::outs() << "[BaseSVFG] built once: " << preVFG->getNodeNum()
                         << " nodes; [Pre-TVF] "
-                        << preSVFGBuilder->getThreadAwareEdgeCount()
+                        << preVFG->getThreadAwareEdgeCount()
                         << " interference edges\n";
 }
 
@@ -760,7 +750,7 @@ bool SlicedMTA::runMTASlicingAndAnalysis()
         SVFUtil::outs() << "[Slicing Mode] Single unified slice (V_Single) for ILA + FSPTA\n";
         singleSlicer = std::make_unique<SingleSlicer>(
                            pag, preAndersen, mhp.get(), lockAnalysis.get(),
-                           preSVFG /* data dependence over the thread-aware VFG_pre */);
+                           preVFG.get() /* data dependence over the thread-aware VFG_pre */);
         {
             ScopedPhaseTimer timer("Unified Slicing");
             ValueFlowSlice singleSlice =
@@ -777,7 +767,7 @@ bool SlicedMTA::runMTASlicingAndAnalysis()
     {
         SVFUtil::outs() << "[Slicing Mode] Differential slices (separate ILA + FSPTA)\n";
         multiStageSlicer = std::make_unique<MultiStageSlicer>(
-                               pag, preAndersen, mhp.get(), lockAnalysis.get(), preSVFG);
+                               pag, preAndersen, mhp.get(), lockAnalysis.get(), preVFG.get());
 
         // ILA slicing sources = [INIT] race statements + [THREAD-VF] sources. Keep
         // a candidate edge's query (see MTASVFGBuilder::getThreadVFQueryMap) only if
@@ -787,44 +777,43 @@ bool SlicedMTA::runMTASlicingAndAnalysis()
         selectedThreadVFCandidates.clear();
         {
             ScopedPhaseTimer timer("Select THREAD-VF slicing sources");
-            if (preSVFGBuilder)
+            if (preVFG)
             {
                 multiStageSlicer->computePreCandidateSlice(vulnerableStatements);
                 const ValueFlowSlice& preCandidate =
                     multiStageSlicer->getPreCandidateSlice();
                 preCandidateSolveNodeIds =
-                    FSMPTA<const SlicedSVFGView*>::buildExecutionDependencyClosure(
-                        preSVFG, preAndersen, preCandidate.nodeIds());
+                    preVFG->executionClosure(preAndersen, preCandidate.nodeIds());
                 if (preCandidateSolveNodeIds.empty() &&
-                        !preCandidate.svfgNodes.empty())
+                        !preCandidate.vfgNodes.empty())
                 {
                     SVFUtil::errs() << "[ERROR] Failed to execution-close VFG'_pre\n";
                     return false;
                 }
                 if (isMTAStatEnabled())
                     SVFUtil::outs()
-                            << "[VFG'_pre] " << preCandidate.svfgNodes.size()
+                            << "[VFG'_pre] " << preCandidate.vfgNodes.count()
                             << " dependency nodes, "
                             << preCandidateSolveNodeIds.count()
                             << " execution-closure nodes\n";
 
                 // The query map can be large; use node-ID membership rather than
                 // two ordered-set lookups for every candidate edge.
-                for (const auto& entry : preSVFGBuilder->getThreadVFQueryMap())
+                preVFG->forEachThreadVFQuery(
+                    [&](NodeID src, NodeID dst, const ICFGNode* srcNode,
+                        const ICFGNode* dstNode, const Set<const ICFGNode*>& witnesses)
                 {
-                    const MTASVFGBuilder::ThreadVFEdge& edge = entry.first;
-                    if (preCandidateSolveNodeIds.test(edge.first->getId()) &&
-                            preCandidateSolveNodeIds.test(edge.second->getId()))
+                    if (preCandidateSolveNodeIds.test(src) &&
+                            preCandidateSolveNodeIds.test(dst))
                     {
-                        selectedThreadVFCandidates.emplace_back(
-                            edge.first->getId(), edge.second->getId());
+                        selectedThreadVFCandidates.emplace_back(src, dst);
                         // The query value holds only the lock-span witnesses; the
                         // endpoints are implicit in the edge key.
-                        threadVFSources.insert(edge.first->getICFGNode());
-                        threadVFSources.insert(edge.second->getICFGNode());
-                        threadVFSources.insert(entry.second.begin(), entry.second.end());
+                        threadVFSources.insert(srcNode);
+                        threadVFSources.insert(dstNode);
+                        threadVFSources.insert(witnesses.begin(), witnesses.end());
                     }
-                }
+                });
             }
         }
         std::sort(selectedThreadVFCandidates.begin(),
@@ -924,7 +913,7 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
     NodeBS finalSVFGNodeIds;
 
     if (slicedMHP == nullptr || slicedLockAnalysis == nullptr ||
-            preSVFGBuilder == nullptr || preSVFG == nullptr)
+            preVFG == nullptr)
     {
         SVFUtil::outs() << "[Main FSMPTA] Base SVFG or sliced ILA unavailable\n";
         return false;
@@ -936,30 +925,23 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
         // (no separate data-dependence slice); FSPTA runs on the same slice as ILA.
         SVFUtil::outs() << "[Slicing Mode] Reusing unified slice (V_Single) for FSPTA\n";
         finalSVFGNodeIds =
-            FSMPTA<const SlicedSVFGView*>::buildExecutionDependencyClosure(
-                preSVFG, preAndersen,
-                singleSlicedSVFGNodeIds);
+            preVFG->executionClosure(preAndersen, singleSlicedSVFGNodeIds);
         if (finalSVFGNodeIds.empty() && !singleSlicedSVFGNodeIds.empty())
         {
             SVFUtil::errs() << "[ERROR] Single-slice FSMPTA execution closure failed\n";
             return false;
         }
-        ptaSlicedNodes = collectICFGNodes(preSVFG, finalSVFGNodeIds);
+        ptaSlicedNodes = collectICFGNodes(preVFG.get(), finalSVFGNodeIds);
         if (isMTAStatEnabled())
             SVFUtil::outs() << "PTA reuses unified slice: "
                             << ptaSlicedNodes.size() << " ICFG nodes, "
                             << finalSVFGNodeIds.count()
                             << " execution-closure SVFG nodes\n";
 
-        const SlicedSVFGView mainScope(preSVFG, finalSVFGNodeIds);
-
-        const MTASVFGBuilder::ThreadVFBuildConfig mainConfig =
-            MTASVFGBuilder::ThreadVFBuildConfig::mainPhase(
-                mainScope);
         {
             ScopedPhaseTimer timer("Replace Pre-TVF with Main-TVF overlay");
-            preSVFGBuilder->replaceThreadAwareOverlay(
-                slicedMHP.get(), slicedLockAnalysis.get(), mainConfig);
+            preVFG->replaceOverlay(slicedMHP.get(), slicedLockAnalysis.get(),
+                                   &finalSVFGNodeIds, nullptr);
         }
     }
     else
@@ -977,33 +959,28 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
 
         const ValueFlowSlice& preCandidate =
             multiStageSlicer->getPreCandidateSlice();
-        if (preCandidateSolveNodeIds.empty() && !preCandidate.svfgNodes.empty())
+        if (preCandidateSolveNodeIds.empty() && !preCandidate.vfgNodes.empty())
         {
             SVFUtil::errs() << "[ERROR] Execution-closed VFG'_pre is unavailable\n";
             return false;
         }
         const NodeBS& preCandidateIds = preCandidateSolveNodeIds;
-        const SlicedSVFGView mainScope(preSVFG, preCandidateIds);
-
-        // The base SVFG is stable. Replace only the pre-analysis TVF overlay
+        // The base graph is stable. Replace only the pre-analysis TVF overlay
         // with edges derived from the context-sensitive sliced main ILA.
-        const MTASVFGBuilder::ThreadVFBuildConfig mainConfig =
-            MTASVFGBuilder::ThreadVFBuildConfig::mainPhase(
-                mainScope, &selectedThreadVFCandidates);
         {
             ScopedPhaseTimer timer("Replace Pre-TVF with Main-TVF overlay");
-            preSVFGBuilder->replaceThreadAwareOverlay(
-                slicedMHP.get(), slicedLockAnalysis.get(), mainConfig);
+            preVFG->replaceOverlay(slicedMHP.get(), slicedLockAnalysis.get(),
+                                   &preCandidateIds, &selectedThreadVFCandidates);
         }
         if (isMTAStatEnabled())
             SVFUtil::outs() << "[Main-TVF] "
-                            << preSVFGBuilder->getThreadAwareEdgeCount()
+                            << preVFG->getThreadAwareEdgeCount()
                             << " interference edges over VFG'_pre\n";
 
         ValueFlowSlice finalSlice;
         {
             ScopedPhaseTimer timer("PTA Slicing over refined main VFG");
-            finalSlice = multiStageSlicer->runPTASlicing(vulnerableStatements, preSVFG);
+            finalSlice = multiStageSlicer->runPTASlicing(vulnerableStatements, preVFG.get());
         }
         ptaSlicedNodes = finalSlice.icfgNodes;
         finalSVFGNodeIds = finalSlice.nodeIds();
@@ -1020,8 +997,7 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
         {
             ScopedPhaseTimer timer("Build FSMPTA execution dependency closure");
             finalSVFGNodeIds =
-                FSMPTA<const SlicedSVFGView*>::buildExecutionDependencyClosure(
-                    preSVFG, preAndersen, finalSVFGNodeIds);
+                preVFG->executionClosure(preAndersen, finalSVFGNodeIds);
         }
 
         outsideCandidate = finalSVFGNodeIds;
@@ -1035,12 +1011,12 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
 
         // Report the exact execution-closed solve set, rather than the smaller
         // pre-closure dependency seed shown by the old implementation.
-        ptaSlicedNodes = collectICFGNodes(preSVFG, finalSVFGNodeIds);
+        ptaSlicedNodes = collectICFGNodes(preVFG.get(), finalSVFGNodeIds);
 
         if (isMTAStatEnabled())
         {
-            SVFUtil::outs() << "[FSPTA Slice] " << finalSlice.svfgNodes.size()
-                            << " / " << preCandidate.svfgNodes.size() << " / "
+            SVFUtil::outs() << "[FSPTA Slice] " << finalSlice.vfgNodes.count()
+                            << " / " << preCandidate.vfgNodes.count() << " / "
                             << preCandidateIds.count()
                             << " SVFG nodes (final / pre-candidate / execution-closed), "
                             << finalSVFGNodeIds.count()
@@ -1060,24 +1036,16 @@ bool SlicedMTA::runPTASlicingAndAnalysis()
 
     // Step 5: solve the exact final slice on the stable base SVFG plus Main-TVF.
     SVFUtil::outs() << "[Main FSMPTA] Reusing BaseSVFG; Main-TVF comes from the sliced main ILA\n";
-    if (!FSMPTA<const SlicedSVFGView*>::supportsCurrentConfiguration())
+    if (Options::ClusterAnder() || Options::ClusterFs() || Options::PlainMappingFs())
     {
         SVFUtil::errs() << "[ERROR] Unsupported FSMPTA mapping/clustering configuration\n";
         return false;
     }
     {
         ScopedPhaseTimer timer("Flow-Sensitive FSAM Analysis");
-        slicedSVFGView = std::make_unique<SlicedSVFGView>(
-                             preSVFG, finalSVFGNodeIds);
-        auto solver = std::make_unique<FSMPTA<const SlicedSVFGView*>>(
-                          *preAndersen, *preSVFG, slicedSVFGView.get());
-        solver->analyze();
+        mainFSMPTA = preVFG->solve(*preAndersen, &finalSVFGNodeIds);
         if (dumpDot)
-        {
-            solver->getSVFG()->dump("mta_svfg");
-            slicedSVFGView->dump("sliced_svfg");
-        }
-        mainFSMPTA = std::move(solver);
+            preVFG->dump("mta_svfg");
     }
 
     return true;
@@ -1223,24 +1191,18 @@ bool SlicedMTA::runWholeProgramDetection()
         }
     }
 
-    const MTASVFGBuilder::ThreadVFBuildConfig mainConfig =
-        MTASVFGBuilder::ThreadVFBuildConfig::wholeProgram();
     {
         ScopedPhaseTimer timer("Whole-program Replace Pre-TVF with Main-TVF overlay");
-        preSVFGBuilder->replaceThreadAwareOverlay(
-            slicedMHP.get(), slicedLockAnalysis.get(), mainConfig);
+        preVFG->replaceOverlay(slicedMHP.get(), slicedLockAnalysis.get(), nullptr, nullptr);
     }
     if (isMTAStatEnabled())
         SVFUtil::outs() << "[Main-TVF] "
-                        << preSVFGBuilder->getThreadAwareEdgeCount()
+                        << preVFG->getThreadAwareEdgeCount()
                         << " interference edges over the whole BaseSVFG\n";
 
     {
         ScopedPhaseTimer timer("Whole-program Flow-Sensitive FSMPTA Solve");
-        auto solver = std::make_unique<FSMPTA<SVFG*>>(
-                          *preAndersen, *preSVFG, preSVFG);
-        solver->analyze();
-        mainFSMPTA = std::move(solver);
+        mainFSMPTA = preVFG->solve(*preAndersen, nullptr);
     }
 
     std::set<RacePair> detectedPairs;

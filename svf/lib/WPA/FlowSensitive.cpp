@@ -1,511 +1,393 @@
-//===- FlowSensitive.cpp -- Sparse flow-sensitive pointer analysis------------//
+//===- FlowSensitive.cpp -- Flow-sensitive analysis on the SVFG -------------//
 //
 //                     SVF: Static Value-Flow Analysis
 //
-// Copyright (C) <2013-2017>  <Yulei Sui>
+// Copyright (C) <2013-2026>  <Yulei Sui>
 //
-
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU Affero General Public License as published by
 // the Free Software Foundation, either version 3 of the License, or
 // (at your option) any later version.
-
+//
 // This program is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU Affero General Public License for more details.
-
+//
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 //===----------------------------------------------------------------------===//
 
-/*
- * FlowSensitive.cpp
- *
- *  Created on: Oct 28, 2013
- *      Author: Yulei Sui
- */
-
-#include "Util/Options.h"
-#include "WPA/WPAStat.h"
 #include "WPA/FlowSensitive.h"
+#include "MSSA/SVFGBuilder.h"
+#include "Util/Options.h"
+#include "Util/PTAStat.h"
 #include "WPA/Andersen.h"
-#include "MemoryModel/PointsTo.h"
+
+#include <algorithm>
+#include <chrono>
+#include <tuple>
 
 using namespace SVF;
 using namespace SVFUtil;
 
-std::unique_ptr<FlowSensitive> FlowSensitive::fspta;
+namespace
+{
+double secondsSince(std::chrono::steady_clock::time_point t)
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+}
+} // namespace
 
-/*!
- * Initialize analysis
- */
+FlowSensitive::FlowSensitive(PAG* pag, PTATY type)
+    : BVDataPTAImpl(pag, type)
+{
+}
+
+FlowSensitive::~FlowSensitive() = default;
+
+void FlowSensitive::analyze()
+{
+    initialize();
+    solveConstraints();
+    finalize();
+}
+
 void FlowSensitive::initialize()
 {
     PointerAnalysis::initialize();
+    stat = new PTAStat(this);
+    assert(!Options::ClusterFs() && !Options::PlainMappingFs() &&
+           "FlowSensitive: points-to set clustering is not supported");
+    assert(Options::ReadAnder().empty() && Options::WriteAnder().empty() &&
+           "FlowSensitive: reading/writing points-to results is not supported");
 
-    stat = new FlowSensitiveStat(this);
-
-    // TODO: support clustered aux. Andersen's.
-    assert(!Options::ClusterAnder() && "FlowSensitive::initialize: clustering auxiliary Andersen's unsupported.");
     ander = AndersenWaveDiff::createAndersenWaveDiff(getPAG());
 
-    // If cluster option is not set, it will give us a no-mapping points-to set.
-    assert(!(Options::ClusterFs() && Options::PlainMappingFs())
-           && "FS::init: plain-mapping and cluster-fs are mutually exclusive.");
-    if (Options::ClusterFs())
-    {
-        cluster();
-        // Reset the points-to cache although empty so the new mapping could
-        // be applied to the inserted empty set.
-        getPtCache().reset();
-    }
-    else if (Options::PlainMappingFs())
-    {
-        plainMap();
-        // As above.
-        getPtCache().reset();
-    }
-
-    svfg = memSSA.buildPTROnlySVFG(ander);
-
-    setGraph(svfg);
-    //AndersenWaveDiff::releaseAndersenWaveDiff();
+    auto start = std::chrono::steady_clock::now();
+    SVFGBuilder builder;
+    // The graph keeps copies of the memory regions' points-to sets; the
+    // memory SSA is released after the build.
+    ownedGraph = builder.build(ander, true);
+    graph = ownedGraph.get();
+    buildTime = secondsSince(start);
+    graphBytes = graph->memoryBytes();
 }
+
 void FlowSensitive::solveConstraints()
 {
-    bool timeLimited = Options::FsTimeLimit() > 0;
-    if (timeLimited)
-    {
-        SVFUtil::startAnalysisLimitTimer(Options::FsTimeLimit());
-    }
-
-    double start = stat->getClk(true);
-    /// Start solving constraints
-    DBOUT(DGENERAL, outs() << SVFUtil::pasMsg("Start Solving Constraints\n"));
-
+    auto start = std::chrono::steady_clock::now();
     do
     {
         numOfIteration++;
-
-        if(0 == numOfIteration % OnTheFlyIterBudgetForStat)
-            dumpStat();
-
         callGraphSCC->find();
-
         initWorklist();
         solveWorklist();
     }
     while (updateCallGraph(getIndirectCallsites()));
-
-    DBOUT(DGENERAL, outs() << SVFUtil::pasMsg("Finish Solving Constraints\n"));
-
-    // Reset the time-up alarm; analysis is done.
-    if (timeLimited)
-    {
-        SVFUtil::stopAnalysisLimitTimer();
-    }
-
-    double end = stat->getClk(true);
-    solveTime += (end - start) / TIMEINTERVAL;
-
+    solveTime = secondsSince(start);
 }
 
-/*!
- * Start analysis
- */
-void FlowSensitive::solveAndwritePtsToFile(const std::string& filename)
-{
-    /// Initialization for the Solver
-    initialize();
-    if(!filename.empty())
-        writeObjVarToFile(filename);
-    solveConstraints();
-    if(!filename.empty())
-        writeToFile(filename);
-    /// finalize the analysis
-    finalize();
-}
-
-/*!
- * Start analysis
- */
-void FlowSensitive::analyze()
-{
-    if(!Options::ReadAnder().empty())
-    {
-        readPtsFromFile(Options::ReadAnder());
-    }
-    else
-    {
-        if(Options::WriteAnder().empty())
-        {
-            initialize();
-            solveConstraints();
-            finalize();
-        }
-        else
-        {
-            solveAndwritePtsToFile(Options::WriteAnder());
-        }
-    }
-}
-
-void FlowSensitive::readPtsFromFile(const std::string& filename)
-{
-    /// Initialization for the Solver
-    initialize();
-    /// Load the pts from file
-    if(!filename.empty())
-        this->readFromFile(filename);
-    /// finalize the analysis
-    finalize();
-}
-
-/*!
- * Finalize analysis
- */
 void FlowSensitive::finalize()
 {
-    if(Options::DumpVFG())
-        svfg->dump("fs_solved", true);
-
-    NodeStack& nodeStack = WPASolver<SVFG*>::SCCDetect();
-    while (nodeStack.empty() == false)
+    if (print_stat)
     {
-        NodeID rep = nodeStack.top();
-        nodeStack.pop();
-        const NodeBS& subNodes = getSCCDetector()->subNodes(rep);
-        if (subNodes.count() > maxSCCSize)
-            maxSCCSize = subNodes.count();
-        if (subNodes.count() > 1)
-        {
-            numOfNodesInSCC += subNodes.count();
-            numOfSCC++;
-        }
+        SVFUtil::outs() << PTAName() << ": members " << graph->getMemberNum()
+                        << ", graph " << graphBytes / 1048576.0 << " MiB"
+                        << ", build " << buildTime << " s, solve " << solveTime
+                        << " s, iterations " << numOfIteration
+                        << ", processed " << numOfProcessed << "\n";
     }
-
-    // TODO: check -stat too.
-    if (Options::ClusterFs())
-    {
-        Map<std::string, std::string> stats;
-        const PTDataTy *ptd = getPTDataTy();
-        // TODO: should we use liveOnly?
-        Map<PointsTo, unsigned> allPts = ptd->getAllPts(true);
-        // TODO: parameterise final arg.
-        NodeIDAllocator::Clusterer::evaluate(*PointsTo::getCurrentBestNodeMapping(), allPts, stats, true);
-        if (print_stat)
-        {
-            NodeIDAllocator::Clusterer::printStats("post-main: best", stats);
-        }
-    }
-
     BVDataPTAImpl::finalize();
 }
 
-/*!
- * SCC detection
- */
-NodeStack& FlowSensitive::SCCDetect()
+namespace
 {
-    double start = stat->getClk();
-    NodeStack& nodeStack = WPASVFGFSSolver::SCCDetect();
-    double end = stat->getClk();
-    sccTime += (end - start) / TIMEINTERVAL;
-    return nodeStack;
+/// Position of a node kind in the SVFG's node creation order
+/// (VFG::addVFGNodes, then SVFG::addSVFGNodesForAddrTakenVars).
+u32_t creationRank(SVFValue::GNodeK k)
+{
+    switch (k)
+    {
+    case SVFValue::NPtr: return 0;
+    case SVFValue::Addr: return 1;
+    case SVFValue::Copy: return 2;
+    case SVFValue::Gep: return 3;
+    case SVFValue::Load: return 4;
+    case SVFValue::Store: return 5;
+    case SVFValue::AParm: return 6;
+    case SVFValue::ARet: return 7;
+    case SVFValue::FParm: return 8;
+    case SVFValue::FRet: return 9;
+    case SVFValue::TIntraPhi: return 10;
+    case SVFValue::TInterPhi: return 10;
+    case SVFValue::BinaryOp: return 11;
+    case SVFValue::UnaryOp: return 12;
+    case SVFValue::Branch: return 13;
+    case SVFValue::Cmp: return 14;
+    case SVFValue::MPhi: return 15;
+    case SVFValue::MIntraPhi: return 15;
+    case SVFValue::MInterPhi: return 15;
+    case SVFValue::FPIN: return 16;
+    case SVFValue::FPOUT: return 17;
+    case SVFValue::APIN: return 18;
+    case SVFValue::APOUT: return 19;
+    default: return 20;
+    }
 }
+} // namespace
 
 /*!
- * Process each SVFG node
+ * Seed the FIFO worklist with every member, as FlowSensitive does with
+ * WPAFSSolver::SCCDetect + WPASolver::initWorklist: SCCs in the order Tarjan's
+ * algorithm completes them, the members of one SCC in descending ID order.
+ *
+ * Roots are visited in the SVFG's node creation order (by kind, then by
+ * statement or variable). The order matters for results where the SVFG has
+ * no def-use edge: a copy of a constant (e.g. inttoptr) reads the
+ * constant's points-to set without an edge from its Addr node, so the Addr
+ * node has to be processed first, as it is in the SVFG.
  */
-void FlowSensitive::processNode(NodeID nodeId)
+void FlowSensitive::initWorklist()
 {
-    SVFGNode* node = svfg->getSVFGNode(nodeId);
-    if (processSVFGNode(node))
-        propagate(&node);
-
-    clearAllDFOutVarFlag(node);
-}
-
-/*!
- * Process each SVFG node
- */
-bool FlowSensitive::processSVFGNode(SVFGNode* node)
-{
-    double start = stat->getClk();
-    bool changed = false;
-    if (AddrSVFGNode* addr = SVFUtil::dyn_cast<AddrSVFGNode>(node))
+    const u32_t n = graph->getMemberNum();
+    std::vector<MemberID> roots(n);
+    std::vector<std::tuple<u32_t, u32_t, u32_t>> sortKey(n);
+    for (MemberID m = 0; m < n; ++m)
     {
-        numOfProcessedAddr++;
-        if (processAddr(addr))
-            changed = true;
-    }
-    else if (CopySVFGNode* copy = SVFUtil::dyn_cast<CopySVFGNode>(node))
-    {
-        numOfProcessedCopy++;
-        if (processCopy(copy))
-            changed = true;
-    }
-    else if (GepSVFGNode* gep = SVFUtil::dyn_cast<GepSVFGNode>(node))
-    {
-        numOfProcessedGep++;
-        if(processGep(gep))
-            changed = true;
-    }
-    else if (LoadSVFGNode* load = SVFUtil::dyn_cast<LoadSVFGNode>(node))
-    {
-        numOfProcessedLoad++;
-        if(processLoad(load))
-            changed = true;
-    }
-    else if (StoreSVFGNode* store = SVFUtil::dyn_cast<StoreSVFGNode>(node))
-    {
-        numOfProcessedStore++;
-        if (processStore(store))
-            changed = true;
-    }
-    else if (PHISVFGNode* phi = SVFUtil::dyn_cast<PHISVFGNode>(node))
-    {
-        numOfProcessedPhi++;
-        if (processPhi(phi))
-            changed = true;
-    }
-    else if (SVFUtil::isa<MSSAPHISVFGNode, FormalINSVFGNode,
-             FormalOUTSVFGNode, ActualINSVFGNode,
-             ActualOUTSVFGNode>(node))
-    {
-        numOfProcessedMSSANode++;
-        changed = true;
-    }
-    else if (SVFUtil::isa<ActualParmSVFGNode, FormalParmSVFGNode,
-             ActualRetSVFGNode, FormalRetSVFGNode,
-             NullPtrSVFGNode>(node))
-    {
-        changed = true;
-    }
-    else if (SVFUtil::isa<CmpVFGNode, BinaryOPVFGNode>(node) ||
-             SVFUtil::dyn_cast<UnaryOPVFGNode>(node))
-    {
-    }
-    else
-    {
-        assert(false && "unexpected kind of SVFG nodes");
-    }
-
-    double end = stat->getClk();
-    processTime += (end - start) / TIMEINTERVAL;
-
-    return changed;
-}
-
-/*!
- * Propagate points-to information from source to destination node
- * Union dfOutput of src to dfInput of dst.
- * Only propagate points-to set of node which exists on the SVFG edge.
- * 1. propagation along direct edge will always return TRUE.
- * 2. propagation along indirect edge will return TRUE if destination node's
- *    IN set has been updated.
- */
-bool FlowSensitive::propFromSrcToDst(SVFGEdge* edge)
-{
-    double start = stat->getClk();
-    bool changed = false;
-
-    if (DirectSVFGEdge* dirEdge = SVFUtil::dyn_cast<DirectSVFGEdge>(edge))
-        changed = propAlongDirectEdge(dirEdge);
-    else if (IndirectSVFGEdge* indEdge = SVFUtil::dyn_cast<IndirectSVFGEdge>(edge))
-        changed = propAlongIndirectEdge(indEdge);
-    else
-        assert(false && "new kind of svfg edge?");
-
-    double end = stat->getClk();
-    propagationTime += (end - start) /TIMEINTERVAL;
-    return changed;
-}
-
-/*!
- * Propagate points-to information along DIRECT SVFG edge.
- */
-bool FlowSensitive::propAlongDirectEdge(const DirectSVFGEdge* edge)
-{
-    double start = stat->getClk();
-    bool changed = false;
-
-    SVFGNode* src = edge->getSrcNode();
-    SVFGNode* dst = edge->getDstNode();
-    // If this is an actual-param or formal-ret, top-level pointer's pts must be
-    // propagated from src to dst.
-    if (ActualParmSVFGNode* ap = SVFUtil::dyn_cast<ActualParmSVFGNode>(src))
-        changed = propagateFromAPToFP(ap, dst);
-    else if (FormalRetSVFGNode* fp = SVFUtil::dyn_cast<FormalRetSVFGNode>(src))
-        changed = propagateFromFRToAR(fp, dst);
-    else
-    {
-        // Direct SVFG edge links between def and use of a top-level pointer.
-        // There's no points-to information propagated along direct edge.
-        // Since the top-level pointer's value has been changed at src node,
-        // return TRUE to put dst node into the work list.
-        changed = true;
-    }
-
-    double end = stat->getClk();
-    directPropaTime += (end - start) / TIMEINTERVAL;
-    return changed;
-}
-
-/*!
- * Propagate points-to information from actual-param to formal-param.
- *  Not necessary if SVFGOPT is used instead of original SVFG.
- */
-bool FlowSensitive::propagateFromAPToFP(const ActualParmSVFGNode* ap, const SVFGNode* dst)
-{
-    const FormalParmSVFGNode* fp = SVFUtil::dyn_cast<FormalParmSVFGNode>(dst);
-    assert(fp && "expecting a formal param node");
-
-    NodeID pagDst = fp->getParam()->getId();
-    const PointsTo &srcCPts = getPts(ap->getParam()->getId());
-    bool changed = unionPts(pagDst, srcCPts);
-
-    return changed;
-}
-
-/*!
- * Propagate points-to information from formal-ret to actual-ret.
- * Not necessary if SVFGOPT is used instead of original SVFG.
- */
-bool FlowSensitive::propagateFromFRToAR(const FormalRetSVFGNode* fr, const SVFGNode* dst)
-{
-    const ActualRetSVFGNode* ar = SVFUtil::dyn_cast<ActualRetSVFGNode>(dst);
-    assert(ar && "expecting an actual return node");
-
-    NodeID pagDst = ar->getRev()->getId();
-    const PointsTo & srcCPts = getPts(fr->getRet()->getId());
-    bool changed = unionPts(pagDst, srcCPts);
-
-    return changed;
-}
-
-/*!
- * Propagate points-to information along INDIRECT SVFG edge.
- */
-bool FlowSensitive::propAlongIndirectEdge(const IndirectSVFGEdge* edge)
-{
-    double start = stat->getClk();
-
-    SVFGNode* src = edge->getSrcNode();
-    SVFGNode* dst = edge->getDstNode();
-
-    bool changed = false;
-
-    // Get points-to targets may be used by next SVFG node.
-    // Propagate points-to set for node used in dst.
-    const NodeBS& pts = edge->getPointsTo();
-    for (NodeBS::iterator ptdIt = pts.begin(), ptdEit = pts.end(); ptdIt != ptdEit; ++ptdIt)
-    {
-        NodeID ptd = *ptdIt;
-
-        if (propVarPtsFromSrcToDst(ptd, src, dst))
-            changed = true;
-
-        if (isFieldInsensitive(ptd))
+        roots[m] = m;
+        if (!isKept(m))
+            continue;
+        const SVFValue::GNodeK k = graph->getKind(m);
+        u32_t a = graph->getKey(m), b = 0;
+        if (k == SVFValue::Addr || k == SVFValue::Copy || k == SVFValue::Gep ||
+                k == SVFValue::Load || k == SVFValue::Store)
         {
-            /// If this is a field-insensitive obj, propagate all field node's pts
-            const NodeBS& allFields = getAllFieldsObjVars(ptd);
-            for (NodeBS::iterator fieldIt = allFields.begin(), fieldEit = allFields.end();
-                    fieldIt != fieldEit; ++fieldIt)
+            // SVFStmt sets are ordered by (kind, source, destination).
+            a = graph->getStmt(m)->getSrcID();
+            b = graph->getStmt(m)->getDstID();
+        }
+        sortKey[m] = std::make_tuple(creationRank(k), a, b);
+    }
+    std::stable_sort(roots.begin(), roots.end(), [&](MemberID x, MemberID y)
+    {
+        return sortKey[x] < sortKey[y];
+    });
+    std::vector<std::tuple<u32_t, u32_t, u32_t>>().swap(sortKey);
+
+    // Iterative Tarjan.
+    std::vector<u32_t> index(n, 0), low(n, 0);
+    std::vector<bool> onStack(n, false);
+    std::vector<MemberID> stack;
+    std::vector<std::pair<MemberID, std::vector<MemberID>>> frames;
+    u32_t counter = 0;
+    auto open = [&](MemberID v)
+    {
+        index[v] = low[v] = ++counter;
+        stack.push_back(v);
+        onStack[v] = true;
+        std::vector<MemberID> succs;
+        graph->forEachSucc(v, [&](const SVFG::Edge& e)
+        {
+            if (followInSCC(e) && isKept(e.dst))
+                succs.push_back(e.dst);
+        });
+        // Visit successors in their stored order.
+        std::reverse(succs.begin(), succs.end());
+        frames.emplace_back(v, std::move(succs));
+    };
+    for (MemberID root : roots)
+    {
+        if (index[root] || !isKept(root))
+            continue;
+        open(root);
+        while (!frames.empty())
+        {
+            auto& [v, succs] = frames.back();
+            if (!succs.empty())
             {
-                if (propVarPtsFromSrcToDst(*fieldIt, src, dst))
-                    changed = true;
+                const MemberID w = succs.back();
+                succs.pop_back();
+                if (!index[w])
+                    open(w);
+                else if (onStack[w])
+                    low[v] = std::min(low[v], index[w]);
+                continue;
             }
+            const MemberID done = v;
+            frames.pop_back();
+            if (!frames.empty())
+            {
+                const MemberID parent = frames.back().first;
+                low[parent] = std::min(low[parent], low[done]);
+            }
+            if (low[done] != index[done])
+                continue;
+            std::vector<MemberID> scc;
+            MemberID w;
+            do
+            {
+                w = stack.back();
+                stack.pop_back();
+                onStack[w] = false;
+                scc.push_back(w);
+            }
+            while (w != done);
+            std::sort(scc.begin(), scc.end(), std::greater<MemberID>());
+            for (MemberID x : scc)
+                worklist.push(x);
         }
     }
-
-    double end = stat->getClk();
-    indirectPropaTime += (end - start) / TIMEINTERVAL;
-    return changed;
 }
 
-/*!
- * Propagate points-to information of a certain variable from src to dst.
- */
-bool FlowSensitive::propVarPtsFromSrcToDst(NodeID var, const SVFGNode* src, const SVFGNode* dst)
+void FlowSensitive::solveWorklist()
 {
-    bool changed = false;
-    if (SVFUtil::isa<StoreSVFGNode>(src))
-    {
-        if (updateInFromOut(src, var, dst, var))
-            changed = true;
-    }
-    else
-    {
-        if (updateInFromIn(src, var, dst, var))
-            changed = true;
-    }
-    return changed;
+    while (!worklist.empty())
+        processNode(worklist.pop());
 }
 
-/*!
- * Process address node
- */
-bool FlowSensitive::processAddr(const AddrSVFGNode* addr)
+void FlowSensitive::processNode(MemberID m)
 {
-    double start = stat->getClk();
-    NodeID srcID = addr->getSrcNodeID();
-    /// TODO: If this object has been set as field-insensitive, just
-    ///       add the insensitive object node into dst pointer's pts.
+    numOfProcessed++;
+    if (processMember(m))
+        propagate(m);
+    df()->clearAllDFOutUpdatedVar(m);
+}
+
+/// FlowSensitive::processSVFGNode
+bool FlowSensitive::processMember(MemberID m)
+{
+    switch (graph->getKind(m))
+    {
+    case SVFValue::Addr:
+        return processAddr(m);
+    case SVFValue::Copy:
+        return processCopy(m);
+    case SVFValue::Gep:
+        return processGep(m);
+    case SVFValue::Load:
+        return processLoad(m);
+    case SVFValue::Store:
+        return processStore(m);
+    case SVFValue::TIntraPhi:
+    case SVFValue::TInterPhi:
+        return processPhi(m);
+    case SVFValue::FPIN:
+    case SVFValue::FPOUT:
+    case SVFValue::APIN:
+    case SVFValue::APOUT:
+    case SVFValue::MPhi:
+    case SVFValue::MIntraPhi:
+    case SVFValue::MInterPhi:
+    case SVFValue::AParm:
+    case SVFValue::FParm:
+    case SVFValue::ARet:
+    case SVFValue::FRet:
+    case SVFValue::NPtr:
+        return true;
+    case SVFValue::Cmp:
+    case SVFValue::BinaryOp:
+    case SVFValue::UnaryOp:
+    case SVFValue::Branch:
+        return false;
+    default:
+        assert(false && "unexpected kind of SVFG member");
+        return false;
+    }
+}
+
+void FlowSensitive::propagate(MemberID m)
+{
+    graph->forEachSucc(m, [&](const SVFG::Edge& e)
+    {
+        if (isKept(e.dst) && propAlongEdge(e))
+            worklist.push(e.dst);
+    });
+}
+
+/// FlowSensitive::propFromSrcToDst
+bool FlowSensitive::propAlongEdge(const SVFG::Edge& edge)
+{
+    switch (edge.kind)
+    {
+    case SVFG::IntraDir:
+    case SVFG::CallDir:
+    case SVFG::RetDir:
+    {
+        // Actual-param -> formal-param and formal-ret -> actual-ret pass the
+        // top-level pointer's points-to set; other direct edges only signal
+        // that the source's definition changed.
+        const SVFValue::GNodeK srcKind = graph->getKind(edge.src);
+        if (srcKind == SVFValue::AParm)
+        {
+            assert(graph->getKind(edge.dst) == SVFValue::FParm && "expecting a formal param node");
+            return unionPts(graph->getParamVar(edge.dst)->getId(),
+                            getPts(graph->getParamVar(edge.src)->getId()));
+        }
+        if (srcKind == SVFValue::FRet)
+        {
+            assert(graph->getKind(edge.dst) == SVFValue::ARet && "expecting an actual return node");
+            return unionPts(graph->getParamVar(edge.dst)->getId(),
+                            getPts(graph->getParamVar(edge.src)->getId()));
+        }
+        return true;
+    }
+    default:
+    {
+        bool changed = false;
+        for (NodeID ptd : *edge.label)
+        {
+            if (propVarPtsFromSrcToDst(ptd, edge.src, edge.dst))
+                changed = true;
+            if (isFieldInsensitive(ptd))
+                for (NodeID field : getAllFieldsObjVars(ptd))
+                    if (propVarPtsFromSrcToDst(field, edge.src, edge.dst))
+                        changed = true;
+        }
+        return changed;
+    }
+    }
+}
+
+bool FlowSensitive::propVarPtsFromSrcToDst(NodeID var, MemberID src, MemberID dst)
+{
+    if (graph->getKind(src) == SVFValue::Store)
+        return df()->updateDFInFromOut(src, var, dst, var);
+    return df()->updateDFInFromIn(src, var, dst, var);
+}
+
+bool FlowSensitive::processAddr(MemberID m)
+{
+    const SVFStmt* addr = graph->getStmt(m);
+    NodeID srcID = addr->getSrcID();
     if (isFieldInsensitive(srcID))
         srcID = getFIObjVar(srcID);
-    bool changed = addPts(addr->getDstNodeID(), srcID);
-    double end = stat->getClk();
-    addrTime += (end - start) / TIMEINTERVAL;
-    return changed;
+    return addPts(addr->getDstID(), srcID);
 }
 
-/*!
- * Process copy node
- */
-bool FlowSensitive::processCopy(const CopySVFGNode* copy)
+bool FlowSensitive::processCopy(MemberID m)
 {
-    double start = stat->getClk();
-    bool changed = unionPts(copy->getDstNodeID(), copy->getSrcNodeID());
-    double end = stat->getClk();
-    copyTime += (end - start) / TIMEINTERVAL;
-    return changed;
+    const SVFStmt* copy = graph->getStmt(m);
+    return unionPts(copy->getDstID(), copy->getSrcID());
 }
 
-/*!
- * Process mssa phi node
- */
-bool FlowSensitive::processPhi(const PHISVFGNode* phi)
+bool FlowSensitive::processPhi(MemberID m)
 {
-    double start = stat->getClk();
+    const MultiOpndStmt* phi = SVFUtil::cast<MultiOpndStmt>(graph->getStmt(m));
     bool changed = false;
-    NodeID pagDst = phi->getRes()->getId();
-    for (PHISVFGNode::OPVers::const_iterator it = phi->opVerBegin(), eit = phi->opVerEnd();	it != eit; ++it)
-    {
-        NodeID src = it->second->getId();
-        const PointsTo& srcPts = getPts(src);
-        if (unionPts(pagDst, srcPts))
+    const NodeID res = phi->getResID();
+    for (const ValVar* op : phi->getOpndVars())
+        if (unionPts(res, getPts(op->getId())))
             changed = true;
-    }
-
-    double end = stat->getClk();
-    phiTime += (end - start) / TIMEINTERVAL;
     return changed;
 }
 
-/*!
- * Process gep node
- */
-bool FlowSensitive::processGep(const GepSVFGNode* edge)
+bool FlowSensitive::processGep(MemberID m)
 {
-    double start = stat->getClk();
-    bool changed = false;
-    const PointsTo& srcPts = getPts(edge->getSrcNodeID());
-
+    const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(graph->getStmt(m));
+    const PointsTo& srcPts = getPts(graph->getStmt(m)->getSrcID());
     PointsTo tmpDstPts;
-    const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(edge->getSVFStmt());
     if (gepStmt->isVariantFieldGep())
     {
         for (NodeID o : srcPts)
@@ -515,7 +397,6 @@ bool FlowSensitive::processGep(const GepSVFGNode* edge)
                 tmpDstPts.set(o);
                 continue;
             }
-
             setObjFieldInsensitive(o);
             tmpDstPts.set(getFIObjVar(o));
         }
@@ -529,360 +410,154 @@ bool FlowSensitive::processGep(const GepSVFGNode* edge)
                 tmpDstPts.set(o);
                 continue;
             }
-
-            NodeID fieldSrcPtdNode = getGepObjVar(o, gepStmt->getAccessPath().getConstantStructFldIdx());
-            tmpDstPts.set(fieldSrcPtdNode);
+            tmpDstPts.set(getGepObjVar(o, gepStmt->getAccessPath().getConstantStructFldIdx()));
         }
     }
-
-    if (unionPts(edge->getDstNodeID(), tmpDstPts))
-        changed = true;
-
-    double end = stat->getClk();
-    gepTime += (end - start) / TIMEINTERVAL;
-    return changed;
+    return unionPts(graph->getStmt(m)->getDstID(), tmpDstPts);
 }
 
-
-/*!
- * Process load node
- *
- * Foreach node \in src
- * pts(dst) = union pts(node)
- */
-bool FlowSensitive::processLoad(const LoadSVFGNode* load)
+bool FlowSensitive::processLoad(MemberID m)
 {
-    double start = stat->getClk();
+    const LoadStmt* load = SVFUtil::cast<LoadStmt>(graph->getStmt(m));
     bool changed = false;
-
-    NodeID dstVar = load->getDstNodeID();
-
-    const PointsTo& srcPts = getPts(load->getSrcNodeID());
-
-    // p = *q, the type of p must be a pointer
-    if(load->getDstNode()->isPointer())
+    const NodeID dstVar = graph->getStmt(m)->getDstID();
+    const PointsTo& srcPts = getPts(graph->getStmt(m)->getSrcID());
+    if (load->getLHSVar()->isPointer())
     {
-        for (PointsTo::iterator ptdIt = srcPts.begin(); ptdIt != srcPts.end(); ++ptdIt)
+        for (NodeID ptd : srcPts)
         {
-            NodeID ptd = *ptdIt;
-
             if (pag->isConstantObj(ptd))
                 continue;
-
-            if (unionPtsFromIn(load, ptd, dstVar))
+            if (df()->updateTLVPts(m, ptd, dstVar))
                 changed = true;
-
             if (isFieldInsensitive(ptd))
-            {
-                /// If the ptd is a field-insensitive node, we should also get all field nodes'
-                /// points-to sets and pass them to pagDst.
-                const NodeBS& allFields = getAllFieldsObjVars(ptd);
-                for (NodeBS::iterator fieldIt = allFields.begin(), fieldEit = allFields.end();
-                        fieldIt != fieldEit; ++fieldIt)
-                {
-                    if (unionPtsFromIn(load, *fieldIt, dstVar))
+                for (NodeID field : getAllFieldsObjVars(ptd))
+                    if (df()->updateTLVPts(m, field, dstVar))
                         changed = true;
-                }
-            }
         }
     }
-    double end = stat->getClk();
-    loadTime += (end - start) / TIMEINTERVAL;
     return changed;
 }
 
-/*!
- * Process store node
- *
- * foreach node \in dst
- * pts(node) = union pts(src)
- */
-bool FlowSensitive::processStore(const StoreSVFGNode* store)
+bool FlowSensitive::processStore(MemberID m)
 {
-
-    const PointsTo & dstPts = getPts(store->getDstNodeID());
-
-    /// STORE statement can only be processed if the pointer on the LHS
-    /// points to something. If we handle STORE with an empty points-to
-    /// set, the OUT set will be updated from IN set. Then if LHS pointer
-    /// points-to one target and it has been identified as a strong
-    /// update, we can't remove those points-to information computed
-    /// before this strong update from the OUT set.
+    const StoreStmt* store = SVFUtil::cast<StoreStmt>(graph->getStmt(m));
+    const PointsTo& dstPts = getPts(graph->getStmt(m)->getDstID());
+    // See FlowSensitive::processStore: a store with an empty pointer points-to
+    // set is not processed, so a later strong update is not lost.
     if (dstPts.empty())
         return false;
 
-    double start = stat->getClk();
     bool changed = false;
-
-    // *p = q, the type of q must be a pointer
-    if(getPts(store->getSrcNodeID()).empty() == false && store->getSrcNode()->isPointer())
+    if (!getPts(graph->getStmt(m)->getSrcID()).empty() && store->getRHSVar()->isPointer())
     {
-        for (PointsTo::iterator it = dstPts.begin(), eit = dstPts.end(); it != eit; ++it)
+        for (NodeID ptd : dstPts)
         {
-            NodeID ptd = *it;
-
             if (pag->isConstantObj(ptd))
                 continue;
-
-            if (unionPtsFromTop(store, store->getSrcNodeID(), ptd))
+            if (df()->updateATVPts(graph->getStmt(m)->getSrcID(), m, ptd))
                 changed = true;
         }
     }
 
-    double end = stat->getClk();
-    storeTime += (end - start) / TIMEINTERVAL;
-
-    double updateStart = stat->getClk();
-    // also merge the DFInSet to DFOutSet.
-    /// check if this is a strong updates store
     NodeID singleton;
-    bool isSU = isStrongUpdate(store, singleton);
-    if (isSU)
+    if (isStrongUpdate(m, singleton))
     {
-        svfgHasSU.set(store->getId());
-        if (strongUpdateOutFromIn(store, singleton))
+        hasSU.set(m);
+        if (df()->updateAllDFOutFromIn(m, singleton, true))
             changed = true;
     }
     else
     {
-        svfgHasSU.reset(store->getId());
-        if (weakUpdateOutFromIn(store))
+        hasSU.reset(m);
+        if (df()->updateAllDFOutFromIn(m, 0, false))
             changed = true;
     }
-    double updateEnd = stat->getClk();
-    updateTime += (updateEnd - updateStart) / TIMEINTERVAL;
-
     return changed;
 }
 
-/*!
- * Return TRUE if this is a strong update STORE statement.
- */
-bool FlowSensitive::isStrongUpdate(const SVFGNode* node, NodeID& singleton)
+bool FlowSensitive::isStrongUpdate(MemberID m, NodeID& singleton)
 {
-    bool isSU = false;
-    if (const StoreSVFGNode* store = SVFUtil::dyn_cast<StoreSVFGNode>(node))
-    {
-        const PointsTo& dstCPSet = getPts(store->getDstNodeID());
-        if (dstCPSet.count() == 1)
-        {
-            /// Find the unique element in cpts
-            PointsTo::iterator it = dstCPSet.begin();
-            singleton = *it;
-
-            // Strong update can be made if this points-to target is not heap, array or field-insensitive.
-            if (!isHeapMemObj(singleton) && !isArrayMemObj(singleton))
-            {
-                assert(pag->getBaseObject(singleton)->isFieldInsensitive() == pag->getBaseObject(singleton)->isFieldInsensitive());
-                if (pag->getBaseObject(singleton)->isFieldInsensitive() == false
-                        && !isLocalVarInRecursiveFun(singleton))
-                {
-                    isSU = true;
-                }
-            }
-        }
-    }
-    return isSU;
+    const PointsTo& dstCPSet = getPts(graph->getStmt(m)->getDstID());
+    if (dstCPSet.count() != 1)
+        return false;
+    singleton = *dstCPSet.begin();
+    // Strong update can be made if this points-to target is not heap, array
+    // or field-insensitive.
+    return !isHeapMemObj(singleton) && !isArrayMemObj(singleton) &&
+           !pag->getBaseObject(singleton)->isFieldInsensitive() &&
+           !isLocalVarInRecursiveFun(singleton);
 }
 
-/*!
- * Update call graph
- */
+/// FlowSensitive::updateCallGraph
 bool FlowSensitive::updateCallGraph(const CallSiteToFunPtrMap& callsites)
 {
-    double start = stat->getClk();
     CallEdgeMap newEdges;
     onTheFlyCallGraphSolve(callsites, newEdges);
 
     // Bound the new edges by the Andersen's call graph.
-    // TODO: we want this to be an assertion eventually.
-    const CallEdgeMap &andersCallEdgeMap = ander->getIndCallMap();
-    for (typename CallEdgeMap::value_type &csfs : newEdges)
+    const CallEdgeMap& andersCallEdgeMap = ander->getIndCallMap();
+    for (auto& [cs, funs] : newEdges)
     {
-        const CallICFGNode *potentialCallSite = csfs.first;
-        FunctionSet &potentialFunctionSet = csfs.second;
-
-        // Check this callsite even calls anything per Andersen's.
-        typename CallEdgeMap::const_iterator andersFunctionSetIt
-            = andersCallEdgeMap.find(potentialCallSite);
-        if (andersFunctionSetIt == andersCallEdgeMap.end())
+        auto andersIt = andersCallEdgeMap.find(cs);
+        if (andersIt == andersCallEdgeMap.end())
         {
-            potentialFunctionSet.clear();
+            funs.clear();
+            continue;
         }
-
-        const FunctionSet &andersFunctionSet = andersFunctionSetIt->second;
-        for (FunctionSet::iterator potentialFunctionIt = potentialFunctionSet.begin();
-                potentialFunctionIt != potentialFunctionSet.end(); )
+        for (auto it = funs.begin(); it != funs.end();)
         {
-            const FunObjVar *potentialFunction = *potentialFunctionIt;
-            if (andersFunctionSet.find(potentialFunction) == andersFunctionSet.end())
-            {
-                // potentialFunction is not in the Andersen's call graph -- remove it.
-                potentialFunctionIt = potentialFunctionSet.erase(potentialFunctionIt);
-            }
+            if (andersIt->second.find(*it) == andersIt->second.end())
+                it = funs.erase(it);
             else
-            {
-                // potentialFunction is in the Andersen's call graph -- keep it..
-                ++potentialFunctionIt;
-            }
+                ++it;
         }
     }
 
-    SVFGEdgeSetTy svfgEdges;
-    connectCallerAndCallee(newEdges, svfgEdges);
-
-    updateConnectedNodes(svfgEdges);
-
-    double end = stat->getClk();
-    updateCallGraphTime += (end - start) / TIMEINTERVAL;
-    return (!newEdges.empty());
+    std::vector<SVFG::NewEdge> edges;
+    for (const auto& [cs, funs] : newEdges)
+        for (const FunObjVar* fun : funs)
+            graph->connectCallerAndCallee(cs, fun, edges);
+    if (kept != nullptr)
+        edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const SVFG::NewEdge& e)
+    {
+        return !isKept(e.src) || !isKept(e.dst);
+    }), edges.end());
+    updateConnectedNodes(edges);
+    return !newEdges.empty();
 }
 
-/*!
- *  Handle parameter passing in SVFG
- */
-void FlowSensitive::connectCallerAndCallee(const CallEdgeMap& newEdges, SVFGEdgeSetTy& edges)
+/// FlowSensitive::updateConnectedNodes
+void FlowSensitive::updateConnectedNodes(const std::vector<SVFG::NewEdge>& edges)
 {
-    CallEdgeMap::const_iterator iter = newEdges.begin();
-    CallEdgeMap::const_iterator eiter = newEdges.end();
-    for (; iter != eiter; iter++)
+    for (const SVFG::NewEdge& edge : edges)
     {
-        const CallICFGNode* cs = iter->first;
-        const FunctionSet & functions = iter->second;
-        for (FunctionSet::const_iterator func_iter = functions.begin(); func_iter != functions.end(); func_iter++)
+        const SVFValue::GNodeK dstKind = graph->getKind(edge.dst);
+        if (dstKind == SVFValue::TIntraPhi || dstKind == SVFValue::TInterPhi)
         {
-            const FunObjVar*  func = *func_iter;
-            svfg->connectCallerAndCallee(cs, func, edges);
+            worklist.push(edge.dst);
         }
-    }
-}
-
-/*!
- * Push nodes connected during update call graph into worklist so they will be
- * solved during next iteration.
- */
-void FlowSensitive::updateConnectedNodes(const SVFGEdgeSetTy& edges)
-{
-    for (const SVFGEdge* edge : edges)
-    {
-        SVFGNode* dstNode = edge->getDstNode();
-        if (SVFUtil::isa<PHISVFGNode>(dstNode))
+        else if (dstKind == SVFValue::FPIN || dstKind == SVFValue::APOUT)
         {
-            /// If this is a formal-param or actual-ret node, we need to solve this phi
-            /// node in next iteration
-            pushIntoWorklist(dstNode->getId());
-        }
-        else if (SVFUtil::isa<FormalINSVFGNode, ActualOUTSVFGNode>(dstNode))
-        {
-            /// If this is a formal-in or actual-out node, we need to propagate points-to
-            /// information from its predecessor node.
             bool changed = false;
-
-            SVFGNode* srcNode = edge->getSrcNode();
-
-            const NodeBS& pts = SVFUtil::cast<IndirectSVFGEdge>(edge)->getPointsTo();
-            for (NodeBS::iterator ptdIt = pts.begin(), ptdEit = pts.end(); ptdIt != ptdEit; ++ptdIt)
+            for (NodeID ptd : edge.label)
             {
-                NodeID ptd = *ptdIt;
-
-                if (propVarPtsAfterCGUpdated(ptd, srcNode, dstNode))
+                if (propVarPtsAfterCGUpdated(ptd, edge.src, edge.dst))
                     changed = true;
-
                 if (isFieldInsensitive(ptd))
-                {
-                    /// If this is a field-insensitive obj, propagate all field node's pts
-                    const NodeBS& allFields = getAllFieldsObjVars(ptd);
-                    for (NodeBS::iterator fieldIt = allFields.begin(), fieldEit = allFields.end();
-                            fieldIt != fieldEit; ++fieldIt)
-                    {
-                        if (propVarPtsAfterCGUpdated(*fieldIt, srcNode, dstNode))
+                    for (NodeID field : getAllFieldsObjVars(ptd))
+                        if (propVarPtsAfterCGUpdated(field, edge.src, edge.dst))
                             changed = true;
-                    }
-                }
             }
-
             if (changed)
-                pushIntoWorklist(dstNode->getId());
+                worklist.push(edge.dst);
         }
     }
 }
 
-
-/*!
- * Propagate points-to information of a certain variable from src to dst.
- */
-bool FlowSensitive::propVarPtsAfterCGUpdated(NodeID var, const SVFGNode* src, const SVFGNode* dst)
+bool FlowSensitive::propVarPtsAfterCGUpdated(NodeID var, MemberID src, MemberID dst)
 {
-    if (SVFUtil::isa<StoreSVFGNode>(src))
-    {
-        if (propDFOutToIn(src, var, dst, var))
-            return true;
-    }
-    else
-    {
-        if (propDFInToIn(src, var, dst, var))
-            return true;
-    }
-    return false;
-}
-
-void FlowSensitive::cluster(void)
-{
-    std::vector<std::pair<unsigned, unsigned>> keys;
-    for (const auto& pair : *pag)
-        keys.emplace_back(pair.first, 1);
-
-    PointsTo::MappingPtr nodeMapping =
-        std::make_shared<std::vector<NodeID>>(
-            NodeIDAllocator::Clusterer::cluster(ander, keys, candidateMappings, "aux-ander", print_stat)
-        );
-    PointsTo::MappingPtr reverseNodeMapping =
-        std::make_shared<std::vector<NodeID>>(NodeIDAllocator::Clusterer::getReverseNodeMapping(*nodeMapping));
-
-    PointsTo::setCurrentBestNodeMapping(nodeMapping, reverseNodeMapping);
-}
-
-void FlowSensitive::plainMap(void) const
-{
-    assert(Options::NodeAllocStrat() == NodeIDAllocator::Strategy::DENSE
-           && "FS::cluster: plain mapping requires dense allocation strategy.");
-
-    const size_t numObjects = NodeIDAllocator::get()->getNumObjects();
-    PointsTo::MappingPtr plainMapping = std::make_shared<std::vector<NodeID>>(numObjects);
-    PointsTo::MappingPtr reversePlainMapping = std::make_shared<std::vector<NodeID>>(numObjects);
-    for (NodeID i = 0; i < plainMapping->size(); ++i)
-    {
-        plainMapping->at(i) = i;
-        reversePlainMapping->at(i) = i;
-    }
-
-    PointsTo::setCurrentBestNodeMapping(plainMapping, reversePlainMapping);
-}
-
-void FlowSensitive::countAliases(Set<std::pair<NodeID, NodeID>> cmp, unsigned *mayAliases, unsigned *noAliases)
-{
-    for (std::pair<NodeID, NodeID> locPA : cmp)
-    {
-        // loc doesn't make a difference for FSPTA.
-        NodeID p = locPA.second;
-        for (std::pair<NodeID, NodeID> locPB : cmp)
-        {
-            if (locPB == locPA) continue;
-
-            NodeID q = locPB.second;
-
-            switch (alias(p, q))
-            {
-            case AliasResult::NoAlias:
-                ++(*noAliases);
-                break;
-            case AliasResult::MayAlias:
-                ++(*mayAliases);
-                break;
-            default:
-                assert("Not May/NoAlias?");
-            }
-        }
-    }
-
+    if (graph->getKind(src) == SVFValue::Store)
+        return df()->updateAllDFInFromOut(src, var, dst, var);
+    return df()->updateAllDFInFromIn(src, var, dst, var);
 }

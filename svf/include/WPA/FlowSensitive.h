@@ -1,321 +1,126 @@
-//===- FlowSensitive.h -- Flow-sensitive pointer analysis---------------------//
+//===- FlowSensitive.h -- Flow-sensitive analysis on the SVFG ---------------//
 //
 //                     SVF: Static Value-Flow Analysis
 //
-// Copyright (C) <2013-2017>  <Yulei Sui>
+// Copyright (C) <2013-2026>  <Yulei Sui>
 //
-
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU Affero General Public License as published by
 // the Free Software Foundation, either version 3 of the License, or
 // (at your option) any later version.
-
+//
 // This program is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU Affero General Public License for more details.
-
+//
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 //===----------------------------------------------------------------------===//
 
 /*
- * FlowSensitiveAnalysis.h
+ * FlowSensitive.h
  *
- *  Created on: Oct 28, 2013
- *      Author: Yulei Sui
+ * Sparse flow-sensitive pointer analysis ("wpa -fspta") on a pointer-only
+ * SVFG. Data-flow facts are keyed by SVFG member IDs. The memory SSA is
+ * released once the graph is built. The worklist is FIFO, seeded in
+ * topological order of the graph's SCCs; indirect calls found on the fly
+ * are connected with SVFG::connectCallerAndCallee.
  */
 
-#ifndef FLOWSENSITIVEANALYSIS_H_
-#define FLOWSENSITIVEANALYSIS_H_
+#ifndef INCLUDE_WPA_FLOWSENSITIVE_H_
+#define INCLUDE_WPA_FLOWSENSITIVE_H_
 
 #include "Graphs/SVFG.h"
 #include "MemoryModel/PointerAnalysisImpl.h"
-#include "MSSA/SVFGBuilder.h"
-#include "WPA/WPAFSSolver.h"
+#include "Util/WorkList.h"
 
 namespace SVF
 {
 
 class AndersenWaveDiff;
 
-/*!
- * Flow sensitive whole program pointer analysis
- */
-typedef WPAFSSolver<SVFG*> WPASVFGFSSolver;
-class FlowSensitive : public WPASVFGFSSolver, public BVDataPTAImpl
+class FlowSensitive : public BVDataPTAImpl
 {
-    friend class FlowSensitiveStat;
-protected:
-    typedef SVFG::SVFGEdgeSetTy SVFGEdgeSetTy;
-
 public:
-    typedef BVDataPTAImpl::MutDFPTDataTy MutDFPTDataTy;
-    typedef BVDataPTAImpl::MutDFPTDataTy::DFPtsMap DFInOutMap;
-    typedef BVDataPTAImpl::MutDFPTDataTy::PtsMap PtsMap;
+    typedef SVFG::MemberID MemberID;
 
-    /// Constructor
-    explicit FlowSensitive(PAG* _pag, PTATY type = PTATY::FSSPARSE_WPA) : WPASVFGFSSolver(), BVDataPTAImpl(_pag, type)
-    {
-        svfg = nullptr;
-        solveTime = sccTime = processTime = propagationTime = updateTime = 0;
-        addrTime = copyTime = gepTime = loadTime = storeTime = phiTime = 0;
-        updateCallGraphTime = directPropaTime = indirectPropaTime = 0;
-        numOfProcessedAddr = numOfProcessedCopy = numOfProcessedGep = 0;
-        numOfProcessedLoad = numOfProcessedStore = 0;
-        numOfProcessedPhi = numOfProcessedActualParam = numOfProcessedFormalRet = 0;
-        numOfProcessedMSSANode = 0;
-        maxSCCSize = numOfSCC = numOfNodesInSCC = 0;
-        iterationForPrintStat = OnTheFlyIterBudgetForStat;
-    }
+    explicit FlowSensitive(PAG* pag, PTATY type = PTATY::FSSPARSE_WPA);
+    ~FlowSensitive() override;
 
-    /// Destructor
-    ~FlowSensitive() override = default;
-
-    /// Create single instance of flow-sensitive pointer analysis
-    static FlowSensitive* createFSWPA(PAG* _pag)
-    {
-        if (fspta == nullptr)
-        {
-            fspta = std::unique_ptr<FlowSensitive>(new FlowSensitive(_pag));
-            fspta->analyze();
-        }
-        return fspta.get();
-    }
-
-    /// Release flow-sensitive pointer analysis
-    static void releaseFSWPA()
-    {
-        fspta = nullptr;
-    }
-
-    /// We start from here
-    virtual bool runOnModule()
-    {
-        return false;
-    }
-
-    /// Flow sensitive analysis
     void analyze() override;
-
-    virtual void solveAndwritePtsToFile(const std::string& filename);
-
-    virtual void readPtsFromFile(const std::string& filename);
-
+    void initialize() override;
+    void finalize() override;
     virtual void solveConstraints();
 
-    /// Initialize analysis
-    void initialize() override;
-
-    /// Finalize analysis
-    void finalize() override;
-
-    /// Get PTA name
     const std::string PTAName() const override
     {
         return "FlowSensitive";
     }
 
-    /// Methods for support type inquiry through isa, cast, and dyn_cast
-    //@{
-    static inline bool classof(const FlowSensitive *)
+    inline const SVFG* getSVFG() const
     {
-        return true;
-    }
-    static inline bool classof(const PointerAnalysis *pta)
-    {
-        return pta->getAnalysisTy() == PTATY::FSSPARSE_WPA;
-    }
-    //@}
-
-    /// Return SVFG
-    inline SVFG* getSVFG() const
-    {
-        return svfg;
+        return graph;
     }
 
 protected:
-    /// SCC detection
-    NodeStack& SCCDetect() override;
+    /// Process a member; returns whether its successors must be updated.
+    bool processMember(MemberID m);
+    virtual void processNode(MemberID m);
+    void propagate(MemberID m);
+    virtual bool propAlongEdge(const SVFG::Edge& edge);
+    /// Whether initWorklist's SCC detection follows this edge.
+    virtual bool followInSCC(const SVFG::Edge&) const
+    {
+        return true;
+    }
+    bool propVarPtsFromSrcToDst(NodeID var, MemberID src, MemberID dst);
 
-    /// Propagation
-    //@{
-    /// Propagate points-to information from an edge's src node to its dst node.
-    bool propFromSrcToDst(SVFGEdge* edge) override;
-    /// Propagate points-to information along a DIRECT SVFG edge.
-    virtual bool propAlongDirectEdge(const DirectSVFGEdge* edge);
-    /// Propagate points-to information along an INDIRECT SVFG edge.
-    virtual bool propAlongIndirectEdge(const IndirectSVFGEdge* edge);
-    /// Propagate points-to information of a certain variable from src to dst.
-    virtual bool propVarPtsFromSrcToDst(NodeID var, const SVFGNode* src, const SVFGNode* dst);
-    /// Propagate points-to information from an actual-param to a formal-param.
-    /// Not necessary if SVFGOPT is used instead of original SVFG.
-    virtual bool propagateFromAPToFP(const ActualParmSVFGNode* ap, const SVFGNode* dst);
-    /// Propagate points-to information from a formal-ret to an actual-ret.
-    /// Not necessary if SVFGOPT is used instead of original SVFG.
-    virtual bool propagateFromFRToAR(const FormalRetSVFGNode* fr, const SVFGNode* dst);
-    /// Handle weak updates
-    virtual bool weakUpdateOutFromIn(const SVFGNode* node)
-    {
-        return getDFPTDataTy()->updateAllDFOutFromIn(node->getId(),0,false);
-    }
-    /// Handle strong updates
-    virtual bool strongUpdateOutFromIn(const SVFGNode* node, NodeID singleton)
-    {
-        return getDFPTDataTy()->updateAllDFOutFromIn(node->getId(),singleton,true);
-    }
-    //@}
+    bool processAddr(MemberID m);
+    bool processCopy(MemberID m);
+    bool processPhi(MemberID m);
+    bool processGep(MemberID m);
+    virtual bool processLoad(MemberID m);
+    virtual bool processStore(MemberID m);
+    bool isStrongUpdate(MemberID m, NodeID& singleton);
 
-    /// Propagation between newly connected SVFG nodes during updateCallGraph.
-    /// Can only be used during updateCallGraph.
-    //@{
-    bool propVarPtsAfterCGUpdated(NodeID var, const SVFGNode* src, const SVFGNode* dst);
+    /// Push every member, in topological order of the SCCs.
+    virtual void initWorklist();
+    void solveWorklist();
 
-    virtual inline bool propDFOutToIn(const SVFGNode* srcStmt, NodeID srcVar, const SVFGNode* dstStmt, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateAllDFInFromOut(srcStmt->getId(), srcVar, dstStmt->getId(),dstVar);
-    }
-    virtual inline bool propDFInToIn(const SVFGNode* srcStmt, NodeID srcVar, const SVFGNode* dstStmt, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateAllDFInFromIn(srcStmt->getId(), srcVar, dstStmt->getId(),dstVar);
-    }
-    //@}
-
-    /// Update data-flow points-to data
-    //@{
-    inline bool updateOutFromIn(const SVFGNode* srcStmt, NodeID srcVar, const SVFGNode* dstStmt, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateDFOutFromIn(srcStmt->getId(),srcVar, dstStmt->getId(),dstVar);
-    }
-    virtual inline bool updateInFromIn(const SVFGNode* srcStmt, NodeID srcVar, const SVFGNode* dstStmt, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateDFInFromIn(srcStmt->getId(),srcVar, dstStmt->getId(),dstVar);
-    }
-    virtual inline bool updateInFromOut(const SVFGNode* srcStmt, NodeID srcVar, const SVFGNode* dstStmt, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateDFInFromOut(srcStmt->getId(),srcVar, dstStmt->getId(),dstVar);
-    }
-
-    virtual inline bool unionPtsFromIn(const SVFGNode* stmt, NodeID srcVar, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateTLVPts(stmt->getId(),srcVar,dstVar);
-    }
-    virtual inline bool unionPtsFromTop(const SVFGNode* stmt, NodeID srcVar, NodeID dstVar)
-    {
-        return getDFPTDataTy()->updateATVPts(srcVar,stmt->getId(),dstVar);
-    }
-
-    inline void clearAllDFOutVarFlag(const SVFGNode* stmt)
-    {
-        getDFPTDataTy()->clearAllDFOutUpdatedVar(stmt->getId());
-    }
-    //@}
-
-    /// Handle various constraints
-    //@{
-    void processNode(NodeID nodeId) override;
-    bool processSVFGNode(SVFGNode* node);
-    virtual bool processAddr(const AddrSVFGNode* addr);
-    virtual bool processCopy(const CopySVFGNode* copy);
-    virtual bool processPhi(const PHISVFGNode* phi);
-    virtual bool processGep(const GepSVFGNode* edge);
-    virtual bool processLoad(const LoadSVFGNode* load);
-    virtual bool processStore(const StoreSVFGNode* store);
-    //@}
-
-    /// Update call graph
-    //@{
-    /// Update call graph.
     bool updateCallGraph(const CallSiteToFunPtrMap& callsites) override;
-    /// Connect nodes in SVFG.
-    void connectCallerAndCallee(const CallEdgeMap& newEdges, SVFGEdgeSetTy& edges);
-    /// Update nodes connected during updating call graph.
-    virtual void updateConnectedNodes(const SVFGEdgeSetTy& edges);
-    //@}
+    virtual void updateConnectedNodes(const std::vector<SVFG::NewEdge>& edges);
+    bool propVarPtsAfterCGUpdated(NodeID var, MemberID src, MemberID dst);
 
-    /// Return TRUE if this is a strong update STORE statement.
-    bool isStrongUpdate(const SVFGNode* node, NodeID& singleton);
-
-    /// Fills may/noAliases for the location/pointer pairs in cmp.
-    virtual void countAliases(Set<std::pair<NodeID, NodeID>> cmp, unsigned *mayAliases, unsigned *noAliases);
-
-    SVFG* svfg;
-    ///Get points-to set for a node from data flow IN/OUT set at a statement.
-    //@{
-    inline const PointsTo& getDFInPtsSet(const SVFGNode* stmt, const NodeID node)
+    inline DFPTDataTy* df() const
     {
-        return getDFPTDataTy()->getDFInPtsSet(stmt->getId(),node);
+        return getDFPTDataTy();
     }
-    inline const PointsTo& getDFOutPtsSet(const SVFGNode* stmt, const NodeID node)
+
+    /// Whether m is solved: all members, or only those in kept if set.
+    inline bool isKept(MemberID m) const
     {
-        return getDFPTDataTy()->getDFOutPtsSet(stmt->getId(),node);
+        return kept == nullptr || kept->test(m);
     }
-    //@}
 
-    /// Get IN/OUT data flow map.
-    /// May only be called when the backing is MUTABLE.
-    ///@{
-    inline const DFInOutMap& getDFInputMap() const
-    {
-        return getMutDFPTDataTy()->getDFIn();
-    }
-    inline const DFInOutMap& getDFOutputMap() const
-    {
-        return getMutDFPTDataTy()->getDFOut();
-    }
-    ///@}
-
-    /// Performs clustering based on ander, setting the global best mapping
-    /// accordingly.
-    virtual void cluster(void);
-    /// Sets the global best mapping as a plain mapping, i.e. n -> n.
-    virtual void plainMap(void) const;
-
-    static std::unique_ptr<FlowSensitive> fspta;
-    SVFGBuilder memSSA;
-    AndersenWaveDiff *ander;
-
-    /// Save candidate mappings for evaluation's sake.
-    std::vector<std::pair<hclust_fast_methods, std::vector<NodeID>>> candidateMappings;
+    /// The graph solved on: ownedGraph, or one owned by a subclass's caller.
+    SVFG* graph = nullptr;
+    std::unique_ptr<SVFG> ownedGraph;
+    /// If set, only these members (and the edges between them) are solved.
+    const NodeBS* kept = nullptr;
+    AndersenWaveDiff* ander = nullptr;
+    FIFOWorkList<NodeID> worklist;
+    NodeBS hasSU;
 
     /// Statistics.
-    //@{
-    u32_t numOfProcessedAddr;	/// Number of processed Addr node
-    u32_t numOfProcessedCopy;	/// Number of processed Copy node
-    u32_t numOfProcessedGep;	/// Number of processed Gep node
-    u32_t numOfProcessedPhi;	/// Number of processed Phi node
-    u32_t numOfProcessedLoad;	/// Number of processed Load node
-    u32_t numOfProcessedStore;	/// Number of processed Store node
-    u32_t numOfProcessedActualParam;	/// Number of processed actual param node
-    u32_t numOfProcessedFormalRet;	/// Number of processed formal ret node
-    u32_t numOfProcessedMSSANode;	/// Number of processed mssa node
-
-    u32_t maxSCCSize;
-    u32_t numOfSCC;
-    u32_t numOfNodesInSCC;
-
-    double solveTime;	///< time of solve.
-    double sccTime;	///< time of SCC detection.
-    double processTime;	///< time of processNode.
-    double propagationTime;	///< time of points-to propagation.
-    double directPropaTime;	///< time of points-to propagation of address-taken objects
-    double indirectPropaTime; ///< time of points-to propagation of top-level pointers
-    double updateTime;	///< time of strong/weak updates.
-    double addrTime;	///< time of handling address edges
-    double copyTime;	///< time of handling copy edges
-    double gepTime;	///< time of handling gep edges
-    double loadTime;	///< time of load edges
-    double storeTime;	///< time of store edges
-    double phiTime;	///< time of phi nodes.
-    double updateCallGraphTime; ///< time of updating call graph
-
-    NodeBS svfgHasSU;
-    //@}
-
-    void svfgStat();
+    u32_t numOfIteration = 0;
+    u64_t numOfProcessed = 0;
+    double buildTime = 0;
+    double solveTime = 0;
+    size_t graphBytes = 0;
 };
 
 } // End namespace SVF
 
-#endif /* FLOWSENSITIVEANALYSIS_H_ */
+#endif /* INCLUDE_WPA_FLOWSENSITIVE_H_ */

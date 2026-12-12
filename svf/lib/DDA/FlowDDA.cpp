@@ -81,7 +81,7 @@ void FlowDDA::handleOutOfBudgetDpm(const LocDPItem& dpm)
 bool FlowDDA::testIndCallReachability(LocDPItem&, const FunObjVar* callee, CallSiteID csId)
 {
 
-    const CallICFGNode* cbn = getSVFG()->getCallSite(csId);
+    const CallICFGNode* cbn = getAndersenAnalysis()->getCallGraph()->getCallSite(csId);
 
     if(getPAG()->isIndirectCallSites(cbn))
     {
@@ -99,9 +99,9 @@ bool FlowDDA::testIndCallReachability(LocDPItem&, const FunObjVar* callee, CallS
 
 }
 
-bool FlowDDA::handleBKCondition(LocDPItem& dpm, const SVFGEdge* edge)
+bool FlowDDA::handleBKCondition(LocDPItem& dpm, const VFEdge& edge)
 {
-    _client->handleStatement(edge->getSrcNode(), dpm.getCurNodeID());
+    _client->handleStatement(edge.src, dpm.getCurNodeID());
 //    CallSiteID csId = 0;
 //
 //    if (edge->isCallVFGEdge()) {
@@ -138,7 +138,7 @@ bool FlowDDA::handleBKCondition(LocDPItem& dpm, const SVFGEdge* edge)
 /*!
  * Generate field objects for structs
  */
-PointsTo FlowDDA::processGepPts(const GepSVFGNode* gep, const PointsTo& srcPts)
+PointsTo FlowDDA::processGepPts(const GepStmt* gepStmt, const PointsTo& srcPts)
 {
     PointsTo tmpDstPts;
     for (PointsTo::iterator piter = srcPts.begin(); piter != srcPts.end(); ++piter)
@@ -148,7 +148,6 @@ PointsTo FlowDDA::processGepPts(const GepSVFGNode* gep, const PointsTo& srcPts)
             tmpDstPts.set(ptd);
         else
         {
-            const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep->getSVFStmt());
             if (gepStmt->isVariantFieldGep())
             {
                 setObjFieldInsensitive(ptd);
@@ -174,7 +173,7 @@ PointsTo FlowDDA::processGepPts(const GepSVFGNode* gep, const PointsTo& srcPts)
 /// (2) not escaped to the scope outside the current function
 /// (3) not inside loop
 /// (4) not involved in recursion
-bool FlowDDA::isHeapCondMemObj(const NodeID& var, const StoreSVFGNode*)
+bool FlowDDA::isHeapCondMemObj(const NodeID& var, Loc)
 {
     const BaseObjVar* pVar = _pag->getBaseObject(getPtrNodeID(var));
     if(pVar && SVFUtil::isa<HeapObjVar, DummyObjVar>(pVar))

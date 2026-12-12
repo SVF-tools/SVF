@@ -31,7 +31,7 @@
 #include "MemoryModel/PointerAnalysisImpl.h"
 #include "MSSA/MemPartition.h"
 #include "MSSA/MemSSA.h"
-#include "Graphs/SVFGStat.h"
+#include "MSSA/MemSSAStat.h"
 #include "Graphs/CallGraph.h"
 #include "SVFValues/SVFVariables.h"
 

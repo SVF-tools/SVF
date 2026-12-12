@@ -44,7 +44,6 @@ class CallPE;
 class RetPE;
 class SVFStmt;
 class SVFVar;
-class VFGNode;
 
 /*!
  * Interprocedural control-flow graph node, representing different kinds of program statements
@@ -61,7 +60,6 @@ public:
     typedef ICFGEdge::ICFGEdgeSetTy::const_iterator const_iterator;
     typedef Set<const CallPE *> CallPESet;
     typedef Set<const RetPE *> RetPESet;
-    typedef std::list<const VFGNode*> VFGNodeList;
     typedef std::list<const SVFStmt*> SVFStmtList;
     typedef GNodeK ICFGNodeK;
 
@@ -93,20 +91,7 @@ public:
     }
     //@}
 
-    /// Set/Get methods of VFGNodes
-    ///@{
-    inline void addVFGNode(const VFGNode *vfgNode)
-    {
-        VFGNodes.push_back(vfgNode);
-    }
-
-    inline const VFGNodeList& getVFGNodes() const
-    {
-        return VFGNodes;
-    }
-    ///@}
-
-    /// Set/Get methods of VFGNodes
+    /// Set/Get methods of SVFStmts
     ///@{
     inline void addSVFStmt(const SVFStmt *edge)
     {
@@ -144,7 +129,6 @@ public:
 protected:
     const FunObjVar* fun;
     const SVFBasicBlock* bb;
-    VFGNodeList VFGNodes; //< a list of VFGNodes
     SVFStmtList pagEdges; //< a list of PAGEdges
 
 };

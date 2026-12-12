@@ -99,12 +99,7 @@ public:
     static const Option<bool> UndefAsNull;
     static const Option<bool> FirstFieldEqBase;
 
-    // SVFG optimizer (SVFGOPT.cpp)
-    static const Option<bool> ContextInsensitive;
-    static const Option<bool> KeepAOFI;
-    static const Option<std::string> SelfCycle;
-
-    // Sparse value-flow graph (VFG.cpp)
+    // Sparse value-flow graph (SVFG.cpp)
     static const Option<bool> DumpVFG;
     static const Option<bool> DumpSparseObjGraph;
 
@@ -144,7 +139,7 @@ public:
 
     // SVFG builder (SVFGBuilder.cpp)
     static const Option<bool> SVFGWithIndirectCall;
-    static Option<bool> OPTSVFG;
+    static const Option<bool> OPTSVFG;
 
     static const Option<std::string> WriteSVFG;
     static const Option<std::string> ReadSVFG;
@@ -190,7 +185,7 @@ public:
     // SaberCondAllocator.cpp
     static const Option<bool> PrintPathCond;
 
-    // SaberSVFGBuilder.cpp
+    // SrcSnkDDA.cpp
     static const Option<bool> CollectExtRetGlobals;
 
     // SVFUtil.cpp
