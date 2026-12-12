@@ -1155,6 +1155,22 @@ void AbstractInterpretation::updateStateOnAddr(const AddrStmt *addr)
 }
 
 
+/// AE may hold an iN value as its signed value (-1) or as its unsigned value
+/// (2^N - 1). Return the unsigned values, which udiv, urem and lshr work on.
+static IntervalValue toUnsignedInterval(const IntervalValue& val, u32_t bits)
+{
+    if (val.isBottom() || val.lb().geq(BoundedInt(0)))
+        return val;
+    if (bits == 0 || bits >= 64)
+        return IntervalValue(BoundedInt(0), IntervalValue::plus_infinity());
+    const s64_t modulus = s64_t(1) << bits;
+    if (val.ub().leq(BoundedInt(-1)) && val.lb().geq(BoundedInt(-modulus / 2)))
+        return IntervalValue(val.lb() + BoundedInt(modulus), val.ub() + BoundedInt(modulus));
+    IntervalValue unsignedVal(BoundedInt(0), BoundedInt(modulus - 1));
+    unsignedVal.join_with(IntervalValue(BoundedInt(0), val.ub()));
+    return unsignedVal;
+}
+
 void AbstractInterpretation::updateStateOnBinary(const BinaryOPStmt *binary)
 {
     const ICFGNode* node = binary->getICFGNode();
@@ -1163,8 +1179,17 @@ void AbstractInterpretation::updateStateOnBinary(const BinaryOPStmt *binary)
     const AbstractValue& op1Val = getAbsValue(binary->getOpVar(1), node);
     IntervalValue lhs = op0Val.getInterval().isBottom() ? IntervalValue::top() : op0Val.getInterval();
     IntervalValue rhs = op1Val.getInterval().isBottom() ? IntervalValue::top() : op1Val.getInterval();
+    const u32_t opcode = binary->getOpcode();
+    if (opcode == BinaryOPStmt::UDiv || opcode == BinaryOPStmt::URem ||
+            opcode == BinaryOPStmt::LShr)
+    {
+        const u32_t bits = binary->getOpVar(0)->getType()->getByteSize() * 8;
+        lhs = toUnsignedInterval(lhs, bits);
+        if (opcode != BinaryOPStmt::LShr)
+            rhs = toUnsignedInterval(rhs, bits);
+    }
     IntervalValue resVal;
-    switch (binary->getOpcode())
+    switch (opcode)
     {
     case BinaryOPStmt::Add:
     case BinaryOPStmt::FAdd:
