@@ -1425,6 +1425,12 @@ void AbstractInterpretation::updateStateOnCopy(const CopyStmt *copy)
         s64_t int_lb = itv.lb().getIntNumeral();
         s64_t int_ub = itv.ub().getIntNumeral();
         u32_t dst_bits = dstType->getByteSize() * 8;
+        // A range with 2^dst_bits or more values wraps through every value
+        // of the destination type, even if its truncated bounds are ordered.
+        if (dst_bits < 64 &&
+            static_cast<u64_t>(int_ub) - static_cast<u64_t>(int_lb) >=
+                (u64_t(1) << dst_bits))
+            return utils->getRangeLimitFromType(dstType);
         if (dst_bits == 8)
         {
             int8_t s8_lb = static_cast<int8_t>(int_lb);
