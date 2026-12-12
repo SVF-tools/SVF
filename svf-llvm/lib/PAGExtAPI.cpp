@@ -481,6 +481,18 @@ void PAGBuilder::handleExtCall(const CallBase* cs, const Function* callee)
         NodeID val = llvmModuleSet()->getValueNode(cs);
         NodeID obj = llvmModuleSet()->getObjectNode(cs);
         addAddrWithHeapSz(obj, val, cs);
+        // realloc(ptr, size) moves the contents of ptr's object to the new
+        // one. HeapReAlloc(heap, flags, ptr, size) takes the block third.
+        if (llvmModuleSet()->is_realloc(callee))
+        {
+            u32_t oldPos = callee->getName() == "HeapReAlloc" ? 2 : 0;
+            Value* oldPtr =
+                oldPos < cs->arg_size() ? cs->getArgOperand(oldPos) : nullptr;
+            if (oldPtr && oldPtr->getType()->isPointerTy() &&
+                !SVFUtil::isa<Constant>(oldPtr))
+                addComplexConsForExt(const_cast<CallBase*>(cs), oldPtr,
+                                     nullptr);
+        }
     }
     else if (isHeapAllocExtCallViaArg(callICFGNode))
     {
