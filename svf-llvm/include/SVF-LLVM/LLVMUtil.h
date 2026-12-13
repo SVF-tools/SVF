@@ -97,7 +97,7 @@ inline std::pair<s64_t, u64_t> getIntegerValue(const ConstantInt* intValue)
     // An i1 is a boolean: true is 1, like the result of a comparison, not -1.
     if (intValue->getBitWidth() == 1)
         return std::make_pair((s64_t)intValue->getZExtValue(), intValue->getZExtValue());
-    else if (intValue->getBitWidth() <= 64 && intValue->getBitWidth() >= 1)
+    else if (intValue->getBitWidth() <= 64 && intValue->getBitWidth() > 1)
         return std::make_pair(intValue->getSExtValue(), intValue->getZExtValue());
     else
         return std::make_pair(0,0);
