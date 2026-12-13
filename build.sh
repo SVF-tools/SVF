@@ -13,7 +13,7 @@
 # If LLVM_DIR or Z3_DIR points to an existing directory, that installation is used.
 # Otherwise, this script installs/downloads the supported prebuilt dependencies.
 #
-# Linux dependencies include: build-essential libncurses5 libncurses-dev cmake zlib1g-dev unzip xz-utils
+# Linux dependencies include: build-essential libncurses5 libncurses-dev cmake zlib1g-dev xz-utils
 
 set -e
 set -o pipefail
@@ -428,6 +428,21 @@ find_z3_root() {
     return 1
 }
 
+extract_zip() {
+    local archive="$1"
+    local dest="$2"
+
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q "$archive" -d "$dest"
+    else
+        require_cmd cmake cmake
+
+        local archive_path
+        archive_path="$(cd -- "$(dirname -- "$archive")" && pwd)/$(basename -- "$archive")"
+        (cd -- "$dest" && cmake -E tar xf "$archive_path")
+    fi
+}
+
 unpack_z3_package() {
     if [[ $# -ne 1 ]]; then
         echo "$0: bad args to unpack_z3_package!"
@@ -442,13 +457,13 @@ unpack_z3_package() {
 
     rm -rf "$unpack_dir" "$Z3Home"
     mkdir "$unpack_dir"
-    unzip -q "$archive" -d "$unpack_dir"
+    extract_zip "$archive" "$unpack_dir"
 
     # Some prebuilt packages may contain another z3-*.zip. Unpack any nested package once.
     while IFS= read -r -d '' nested_zip; do
         nested_dir="$unpack_dir/nested-$(basename "$nested_zip" .zip)"
         mkdir -p "$nested_dir"
-        unzip -q "$nested_zip" -d "$nested_dir"
+        extract_zip "$nested_zip" "$nested_dir"
     done < <(find "$unpack_dir" -type f -name 'z3-*.zip' -print0)
 
     if ! z3_dir=$(find_z3_root "$unpack_dir"); then
@@ -493,8 +508,6 @@ ensure_z3() {
 
         echo "Downloading Z3 ${Z3Ver} for ${PLATFORM}."
         generic_download_file "$urlZ3" z3.zip
-        require_cmd unzip unzip
-
         echo "Unpacking Z3 package..."
         unpack_z3_package z3.zip
         rm z3.zip
