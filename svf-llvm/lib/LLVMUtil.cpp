@@ -118,15 +118,14 @@ bool LLVMUtil::basicBlockHasRetInst(const BasicBlock* bb)
     return false;
 }
 
-/*!
- * Return true if the function has a return instruction reachable from function entry
- */
-bool LLVMUtil::functionDoesNotRet(const Function*  fun)
+bool LLVMUtil::mayReturn(const Function* fun)
 {
     if (LLVMUtil::isExtCall(fun))
     {
-        return fun->getReturnType()->isVoidTy();
+        // We can't know if the return is reachable.
+        return true;
     }
+
     std::vector<const BasicBlock*> bbVec;
     Set<const BasicBlock*> visited;
     bbVec.push_back(&fun->getEntryBlock());
@@ -136,7 +135,8 @@ bool LLVMUtil::functionDoesNotRet(const Function*  fun)
         bbVec.pop_back();
         if (basicBlockHasRetInst(bb))
         {
-            return false;
+            // Definitely reachable.
+            return true;
         }
 
         for (succ_const_iterator sit = succ_begin(bb), esit = succ_end(bb);
@@ -150,7 +150,9 @@ bool LLVMUtil::functionDoesNotRet(const Function*  fun)
             bbVec.push_back(succbb);
         }
     }
-    return true;
+
+    // Definitely unreachable.
+    return false;
 }
 
 /*!

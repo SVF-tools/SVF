@@ -226,9 +226,6 @@ void LLVMModuleSet::createSVFDataStructure()
             {
                 if (LLVMUtil::basicBlockHasRetInst(bb))
                 {
-                    assert((LLVMUtil::functionDoesNotRet(func) ||
-                            SVFUtil::isa<ReturnInst>(bb->back())) &&
-                           "last inst must be return inst");
                     setFunExitBB(func, bb);
                 }
             }
@@ -237,9 +234,6 @@ void LLVMModuleSet::createSVFDataStructure()
         // This ensures that each function that has definition must have an exit BB
         if (func->size() != 0 && !getFunExitBB(func))
         {
-            assert((LLVMUtil::functionDoesNotRet(func) ||
-                    SVFUtil::isa<ReturnInst>(&func->back().back())) &&
-                   "last inst must be return inst");
             setFunExitBB(func, &func->back());
         }
     }

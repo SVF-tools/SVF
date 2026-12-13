@@ -179,7 +179,7 @@ void MemSSA::createMUCHI(const FunObjVar& fun)
 
         /// if the function does not have a reachable return instruction from function entry
         /// then we won't create return mu for it
-        if(fun.hasReturn())
+        if(fun.mayReturn())
         {
             RETMU* mu = new RETMU(&fun, mr);
             funToReturnMuSetMap[&fun].insert(mu);

@@ -43,37 +43,6 @@ using namespace SVF;
 using namespace SVFUtil;
 using namespace LLVMUtil;
 
-ObjTypeInfo* SymbolTableBuilder::createBlkObjTypeInfo(NodeID symId)
-{
-    assert(pag->isBlkObj(symId));
-    LLVMModuleSet* llvmset = llvmModuleSet();
-    if (pag->objTypeInfoMap.find(symId)==pag->objTypeInfoMap.end())
-    {
-        ObjTypeInfo* ti = pag->createObjTypeInfo(llvmset->getSVFType(
-                              IntegerType::get(llvmset->getContext(), 32)));
-        ti->setNumOfElements(0);
-        pag->objTypeInfoMap[symId] = ti;
-    }
-    ObjTypeInfo* ti = pag->objTypeInfoMap[symId];
-    return ti;
-}
-
-ObjTypeInfo* SymbolTableBuilder::createConstantObjTypeInfo(NodeID symId)
-{
-    assert(PAGBase::isConstantSym(symId));
-    LLVMModuleSet* llvmset = llvmModuleSet();
-    if (pag->objTypeInfoMap.find(symId)==pag->objTypeInfoMap.end())
-    {
-        ObjTypeInfo* ti = pag->createObjTypeInfo(
-                              llvmset->getSVFType(IntegerType::get(llvmset->getContext(), 32)));
-        ti->setNumOfElements(0);
-        pag->objTypeInfoMap[symId] = ti;
-    }
-    ObjTypeInfo* ti = pag->objTypeInfoMap[symId];
-    return ti;
-}
-
-
 /*!
  *  This method identify which is value sym and which is object sym
  */
@@ -89,11 +58,9 @@ void SymbolTableBuilder::buildMemModel()
 
     // Object #2 is black hole the object that may point to any object
     assert(pag->totalSymNum++ == PAGBase::BlackHole && "Something changed!");
-    createBlkObjTypeInfo(PAGBase::BlackHole);
 
     // Object #3 always represents the unique constant of a program (merging all constants if Options::ModelConsts is disabled)
     assert(pag->totalSymNum++ == PAGBase::ConstantObj && "Something changed!");
-    createConstantObjTypeInfo(PAGBase::ConstantObj);
 
     for (Module &M : llvmModuleSet()->getLLVMModules())
     {
@@ -249,23 +216,6 @@ void SymbolTableBuilder::buildMemModel()
     }
 }
 
-void SymbolTableBuilder::collectSVFTypeInfo(const Value* val)
-{
-    Type *valType = val->getType();
-    (void)getOrAddSVFTypeInfo(valType);
-    if(isGepConstantExpr(val) || SVFUtil::isa<GetElementPtrInst>(val))
-    {
-        for (bridge_gep_iterator
-                gi = bridge_gep_begin(SVFUtil::cast<User>(val)),
-                ge = bridge_gep_end(SVFUtil::cast<User>(val));
-                gi != ge; ++gi)
-        {
-            const Type* gepTy = *gi;
-            (void)getOrAddSVFTypeInfo(gepTy);
-        }
-    }
-}
-
 /*!
  * Collect symbols, including value and object syms
  */
@@ -281,9 +231,6 @@ void SymbolTableBuilder::collectSym(const Value* val)
 
     // create a value sym
     collectVal(val);
-
-    collectSVFTypeInfo(val);
-    collectSVFTypeInfo(LLVMUtil::getGlobalRep(val));
 
     // create an object If it is a heap, stack, global, function.
     if (isObject(val))
@@ -347,13 +294,14 @@ void SymbolTableBuilder::collectObj(const Value* val)
             // create obj sym and sym type
             NodeID id = NodeIDAllocator::get()->allocateObjectId();
             llvmModuleSet()->objSymMap.insert(std::make_pair(val, id));
-            DBOUT(DMemModel,
-                  outs() << "create a new obj sym " << id << "\n");
 
-            // create a memory object
-            ObjTypeInfo* ti = createObjTypeInfo(val);
-            assert(pag->objTypeInfoMap.find(id) == pag->objTypeInfoMap.end());
-            pag->objTypeInfoMap[id] = ti;
+            // This does nothing. However, fwInferObjType is stateful and
+            // getting rid of this means things are done in different orders
+            // and that messes things up. The culprit appears to be
+            // _valueToInferSites.
+            delete createObjTypeInfo(val);
+
+            DBOUT(DMemModel, outs() << "created a new obj sym " << id << "\n");
         }
     }
 }
@@ -648,7 +596,6 @@ ObjTypeInfo* SymbolTableBuilder::createObjTypeInfo(const Value* val)
 
     if (objTy)
     {
-        (void) getOrAddSVFTypeInfo(objTy);
         ObjTypeInfo* typeInfo = new ObjTypeInfo(
             llvmModuleSet()->getSVFType(objTy),
             Options::MaxFieldLimit(),
