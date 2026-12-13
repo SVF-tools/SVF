@@ -585,6 +585,21 @@ build_svf() {
             -DSVF_EXPORT_DYNAMIC=OFF
             -DSVF_Z3=ON
         )
+        if [[ "$LLVM_DIR" == */opt/llvm* ]]; then
+            local msys_prefix="${LLVM_DIR%/opt/llvm*}"
+            local win_sysroot="$msys_prefix"
+            local win_llvm_dir="$LLVM_DIR"
+            if command -v cygpath >/dev/null 2>&1; then
+                win_sysroot="$(cygpath -m "$msys_prefix")"
+                win_llvm_dir="$(cygpath -m "$LLVM_DIR")"
+            fi
+            cmake_generator_args+=(
+                "-DCMAKE_C_FLAGS=--sysroot=${win_sysroot}"
+                "-DCMAKE_CXX_FLAGS=--sysroot=${win_sysroot} -isystem ${win_llvm_dir}/include/c++/v1"
+                "-DCMAKE_EXE_LINKER_FLAGS=-L${win_llvm_dir}/lib"
+                "-DCMAKE_SHARED_LINKER_FLAGS=-L${win_llvm_dir}/lib"
+            )
+        fi
     elif [[ "$PLATFORM" == ubuntu-* ]]; then
         if [[ "$RTTI" == "OFF" ]]; then
             local c_comp="${CC:-}"
