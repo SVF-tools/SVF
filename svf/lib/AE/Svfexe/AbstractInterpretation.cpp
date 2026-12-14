@@ -1428,7 +1428,9 @@ void AbstractInterpretation::updateStateOnCopy(const CopyStmt *copy)
         // A range with 2^dst_bits or more values (the bounds are inclusive,
         // so ub - lb + 1 values) wraps through every value of the
         // destination type, even if its truncated bounds are ordered.
-        if (dst_bits < 64 &&
+        // Only for the widths handled below; any other width keeps the
+        // top fallback at the end.
+        if ((dst_bits == 8 || dst_bits == 16 || dst_bits == 32) &&
             static_cast<u64_t>(int_ub) - static_cast<u64_t>(int_lb) >=
                 (u64_t(1) << dst_bits) - 1)
             return utils->getRangeLimitFromType(dstType);
