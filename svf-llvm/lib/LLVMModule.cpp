@@ -1580,6 +1580,17 @@ bool LLVMModuleSet::is_realloc(const Function* F)
     return F && hasExtFuncAnnotation(F, "REALLOC_HEAP_RET");
 }
 
+// Get the position of the argument whose block (F) reallocates, given by an
+// annotation like "ReallocPtr:Arg0", or -1 if (F) has no such annotation
+s32_t LLVMModuleSet::get_realloc_ptr_pos(const Function* F)
+{
+    const std::string prefix = "ReallocPtr:Arg";
+    std::string reallocPtr = getExtFuncAnnotation(F, prefix);
+    if (reallocPtr.empty())
+        return -1;
+    return std::stoi(reallocPtr.substr(prefix.size()));
+}
+
 
 // Should (F) be considered "external" (either not defined in the program
 //   or a user-defined version of a known alloc or no-op)?

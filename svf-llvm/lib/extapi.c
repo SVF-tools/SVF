@@ -15,6 +15,7 @@
         ALLOC_HEAP_ARGi    // stores a pointer to an allocated object in *argi
         ALLOC_STACK_RET,   // returns a pointer to a newly allocated stack object
         REALLOC_HEAP_RET,  
+        ReallocPtr:Argi,   // a REALLOC_HEAP_RET function moves the contents of the block in argument i to the new object
         MEMSET,            // memcpy() operations
         MEMCPY,            // memset() operations
         STRLEN,            // reads modeled fields of argument 0; clients compute the length
@@ -59,13 +60,13 @@ void *_aligned_malloc(unsigned long size, unsigned long alignment)
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg3")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg3"), annotate("ReallocPtr:Arg2")))
 void *HeapReAlloc(void *hHeap, unsigned int dwFlags, void *lpMem, unsigned long dwBytes)
 {
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1"), annotate("ReallocPtr:Arg0")))
 void *LocalReAlloc(void *hMem, unsigned long uBytes, unsigned int uFlags)
 {
     return NULL;
@@ -461,31 +462,31 @@ char *getcwd(char *buf, unsigned long size)
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1"), annotate("ReallocPtr:Arg0")))
 char *mem_realloc(void *ptr, unsigned long size)
 {
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1"), annotate("ReallocPtr:Arg0")))
 char *realloc(void *ptr, unsigned long size)
 {
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2"), annotate("ReallocPtr:Arg0")))
 char *reallocarray(void *ptr, unsigned long elems, unsigned long size)
 {
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1"), annotate("ReallocPtr:Arg0")))
 void* safe_realloc(void *p, unsigned long n)
 {
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2"), annotate("ReallocPtr:Arg0")))
 void* saferealloc(void *p, unsigned long n1, unsigned long n2)
 {
     return NULL;
@@ -513,7 +514,7 @@ char* strsep(char** stringp, const char* delim)
     return *stringp;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1"), annotate("ReallocPtr:Arg0")))
 void *xrealloc(void *ptr, unsigned long bytes)
 {
     return NULL;
