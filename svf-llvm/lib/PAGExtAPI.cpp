@@ -491,7 +491,7 @@ void PAGBuilder::handleExtCall(const CallBase* cs, const Function* callee)
                             ? cs->getArgOperand(oldPos)
                             : nullptr;
             if (oldPtr && oldPtr->getType()->isPointerTy() &&
-                !SVFUtil::isa<Constant>(oldPtr))
+                    !SVFUtil::isa<Constant>(oldPtr))
                 addComplexConsForExt(const_cast<CallBase*>(cs), oldPtr,
                                      nullptr);
         }
