@@ -441,6 +441,9 @@ public:
     // Does (F) reallocate a new object?
     bool is_realloc(const Function *F);
 
+    // Get the position of the argument whose block (F) reallocates, or -1
+    s32_t get_realloc_ptr_pos(const Function *F);
+
     // Should (F) be considered "external" (either not defined in the program
     //   or a user-defined version of a known alloc or no-op)?
     bool is_ext(const Function *F);
