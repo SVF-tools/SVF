@@ -361,6 +361,12 @@ static const LoadStmt* findBackingLoad(const SVFVar* var)
     return nullptr;
 }
 
+static bool isUnsignedIntCmp(s64_t predicate)
+{
+    return predicate == CmpStmt::ICMP_UGT || predicate == CmpStmt::ICMP_UGE ||
+           predicate == CmpStmt::ICMP_ULT || predicate == CmpStmt::ICMP_ULE;
+}
+
 /// Compute the interval constraint on one cmp operand given the predicate,
 /// branch direction (succ), which side it is on, and the other operand's
 /// interval. Returns top if no useful narrowing is possible.
@@ -444,6 +450,16 @@ static IntervalValue computeCmpConstraint(s32_t predicate, s64_t succ,
         auto it = negPred.find(predicate);
         if (it == negPred.end()) return IntervalValue::top();
         predicate = it->second;
+    }
+
+    // A negative value read as unsigned is large: (unsigned)-3 >= 4. The signed
+    // bounds below are sound for x <u c and x <=u c when c >= 0 (a negative x
+    // is kept), and for x >u c and x >=u c when x >= 0 and c >= 0 as well.
+    if (isUnsignedIntCmp(predicate))
+    {
+        const bool lessThan = predicate == CmpStmt::ICMP_ULT || predicate == CmpStmt::ICMP_ULE;
+        if (!other.lb().geq(BoundedInt(0)) || (!lessThan && !self.lb().geq(BoundedInt(0))))
+            return IntervalValue::top();
     }
 
     // Now compute the constraint on LHS given: LHS <predicate> other
@@ -1261,9 +1277,68 @@ IntervalValue AbstractInterpretation::evaluatePointerCmp(
     return result;
 }
 
-IntervalValue AbstractInterpretation::evaluateIntervalCmp(
-    u32_t predicate, const IntervalValue& lhs, const IntervalValue& rhs) const
+/// An iN integer may be held as its signed value (-1) or as its unsigned
+/// value (2^N - 1), so an unsigned comparison cannot use the interval order
+/// directly: for i32, -1 is 4294967295 and compares above 5. Unsigned and
+/// signed order agree among negative values and among non-negative values.
+/// A negative value is above every non-negative value below 2^(N-1); above
+/// that, a non-negative value may encode a larger unsigned value.
+static IntervalValue evaluateUnsignedIntervalCmp(
+    u32_t predicate, const IntervalValue& lhs, const IntervalValue& rhs, u32_t bits)
 {
+    const IntervalValue halves[2] =
+    {
+        IntervalValue(IntervalValue::minus_infinity(), BoundedInt(-1)),
+        IntervalValue(BoundedInt(0), IntervalValue::plus_infinity())
+    };
+    const bool greater = predicate == CmpStmt::ICMP_UGT || predicate == CmpStmt::ICMP_UGE;
+    IntervalValue result = IntervalValue::bottom();
+    for (int i = 0; i < 2; ++i)
+    {
+        IntervalValue l = lhs;
+        l.meet_with(halves[i]);
+        for (int j = 0; j < 2; ++j)
+        {
+            IntervalValue r = rhs;
+            r.meet_with(halves[j]);
+            if (l.isBottom() || r.isBottom())
+                continue;
+            if (i != j)
+            {
+                // i == 0: l is negative and r is non-negative.
+                const BoundedInt& nonNegUb = i == 0 ? r.ub() : l.ub();
+                if (bits == 0 ||
+                        (bits < 64 && !nonNegUb.leq(BoundedInt((s64_t(1) << (bits - 1)) - 1))))
+                    result.join_with(IntervalValue((s64_t)0, (s64_t)1));
+                else
+                    result.join_with(IntervalValue((s64_t)((i == 0) == greater ? 1 : 0)));
+                continue;
+            }
+            switch (predicate)
+            {
+            case CmpStmt::ICMP_UGT:
+                result.join_with(l > r);
+                break;
+            case CmpStmt::ICMP_UGE:
+                result.join_with(l >= r);
+                break;
+            case CmpStmt::ICMP_ULT:
+                result.join_with(l < r);
+                break;
+            default:
+                result.join_with(l <= r);
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+IntervalValue AbstractInterpretation::evaluateIntervalCmp(
+    u32_t predicate, const IntervalValue& lhs, const IntervalValue& rhs, u32_t bits) const
+{
+    if (isUnsignedIntCmp(predicate) && !lhs.isBottom() && !rhs.isBottom())
+        return evaluateUnsignedIntervalCmp(predicate, lhs, rhs, bits);
     IntervalValue result = IntervalValue::top();
     switch (predicate)
     {
@@ -1347,7 +1422,8 @@ void AbstractInterpretation::updateStateOnCmp(const CmpStmt *cmp)
         const IntervalValue rhs = rhsValue.isInterval()
                                   ? rhsValue.getInterval()
                                   : IntervalValue::top();
-        result = evaluateIntervalCmp(cmp->getPredicate(), lhs, rhs);
+        const u32_t bits = cmp->getOpVar(lhsIsBlkPtr ? 1 : 0)->getType()->getByteSize() * 8;
+        result = evaluateIntervalCmp(cmp->getPredicate(), lhs, rhs, bits);
     }
     updateAbsValue(cmp->getRes(), result, node);
 }
