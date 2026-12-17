@@ -71,6 +71,8 @@ int main(int argc, char ** argv)
 #if SVF_ENABLE_MATRIX_CFL
     else if (Options::MTXAlias())
         cfl = std::make_unique<MTXAlias>(pag);
+    else if (Options::AdvancedMTXAlias())
+        cfl = std::make_unique<AdvMTXAlias>(pag);
 #endif
     else
         cfl = std::make_unique<CFLAlias>(pag); // if no svfg is specified, we use CFLAlias as the default one.

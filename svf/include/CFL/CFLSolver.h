@@ -202,6 +202,76 @@ struct MTXSolver : public MatrixCFLSolverBase
     void solve() override;
 };
 
+struct AdvMTXSolver : public MatrixCFLSolverBase
+{
+    enum Optimization : uint8_t
+    {
+        EmptyOptimization = 1U << 0,
+        FormatOptimization = 1U << 1,
+        LazyOptimization = 1U << 2,
+        BlockOptimization = 1U << 3,
+    };
+
+    static constexpr uint8_t AllOptimizations =
+        EmptyOptimization | FormatOptimization | LazyOptimization |
+        BlockOptimization;
+
+    AdvMTXSolver(CFLGraph* _graph, CFGrammar* _grammar);
+
+    [[noreturn]] void rejectIndexedGrammar(const std::string& reason,
+                                           Symbol symbol) const;
+
+    void insertSymbols(const std::unordered_set<int>& symbolsSet);
+
+    void setupRules();
+
+    // Preserve sparse original attributes while validating the rule families
+    // that will be expanded over consecutive LAGraph positions.
+    void checkIndexedRules();
+
+    bool pushIntoWorklist(const CFLEdge* item) override;
+    bool isWorklistEmpty() override;
+
+    void convertGraphToLAGraph();
+
+    int maxAttrValOrZero(int kind);
+
+    // TODO Maybe bad design? Do not use out params?
+    int getProdInfo(int svfKind, bool prodA, uint8_t& indexedTermsUpdate,
+                    int& maxAttrVal);
+
+    int handleTermInDoubleProd(std::vector<LAGraph_rule_EWCNF>& rules, int kind,
+                               int LAGraphId);
+
+    std::vector<LAGraph_rule_EWCNF> initRules();
+
+    void convertResultsFromLAGraph(const std::vector<GrB_Matrix>& outputs);
+
+    void solve() override;
+
+private:
+    bool yetToBeSolved = false;
+    // TODO Style
+    size_t symbolsCount = 0;
+    std::unordered_map<int, GrammarBase::Symbol> LAGraphToSVFSymbol;
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFToLAGraphSymbol;
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFTermToLAGraphNonTerm;
+    std::unordered_set<GrammarBase::Symbol, CFGrammar::SymbolHash>
+        LAGraphAddedNonTerms;
+
+    std::unordered_set<int> origTerms;
+    std::unordered_set<int> origNonTerms;
+    std::unordered_map<GrammarBase::Symbol, GrammarBase::Productions,
+                       CFGrammar::SymbolHash>
+        origRules;
+    std::unordered_map<int, std::vector<unsigned>> symbolAttributes;
+    std::unordered_map<int, int> symbolKindToBase;
+    std::unordered_map<int, int> SVFSymbolKindToMaxAttrVal;
+    std::vector<LAGraph_rule_EWCNF> LAGraphRules;
+};
+
 #endif
 
 /// Solver Utilize CFLData

@@ -763,6 +763,22 @@ const Option<bool> Options::MTXAlias
     false
 );
 
+const Option<bool> Options::AdvancedMTXAlias
+(
+    "adv-mtx-alias",
+    "When explicit to true, cfl data builder will use advanced matrix algorithm for solving reachability problem ",
+    false
+
+);
+
+const Option<u32_t> Options::AdvancedMTXOptimizations
+(
+    "adv-mtx-optimizations",
+    "LAGraph advanced CFL optimization bit mask: empty=1, format=2, lazy=4, "
+    "block=8",
+    7
+);
+
 #endif
 
 const Option<bool> Options::POCRAlias(

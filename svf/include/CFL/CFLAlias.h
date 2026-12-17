@@ -152,6 +152,13 @@ public:
     void initializeSolver() override;
 };
 
+class AdvMTXAlias : public CFLAlias
+{
+public:
+    AdvMTXAlias(PAG* pag);
+    void initializeSolver() override;
+};
+
 #endif
 
 class POCRAlias : public CFLAlias

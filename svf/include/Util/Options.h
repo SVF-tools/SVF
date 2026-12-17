@@ -230,6 +230,8 @@ public:
 #if SVF_ENABLE_MATRIX_CFL
     static const Option<bool> MTXCopyBackOnlyStarting;
     static const Option<bool> MTXAlias;
+    static const Option<bool> AdvancedMTXAlias;
+    static const Option<u32_t> AdvancedMTXOptimizations;
 #endif
 
     static const Option<bool> POCRAlias;
