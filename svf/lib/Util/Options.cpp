@@ -748,6 +748,23 @@ const Option<bool> Options::CFLSVFG(
     false
 );
 
+#if SVF_ENABLE_MATRIX_CFL
+const Option<bool> Options::MTXCopyBackOnlyStarting
+(
+    "mtx-only-starting",
+    "When explicit to true, only the edges corresponding to starting nonterminal will be extracted from artefacts of matrix algorithm",
+    true
+);
+
+const Option<bool> Options::MTXAlias
+(
+    "mtx-alias",
+    "When explicit to true, cfl data builder will use matrix algorithm for solving reachability problem ",
+    false
+);
+
+#endif
+
 const Option<bool> Options::POCRAlias(
     "pocr-alias",
     "When explicit to true, cfl data builder will transfer CFL graph to CFLData.",

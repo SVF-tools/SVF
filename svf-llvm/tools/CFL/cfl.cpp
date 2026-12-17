@@ -68,6 +68,10 @@ int main(int argc, char ** argv)
         cfl = std::make_unique<POCRHybrid>(pag);
     else if (Options::POCRAlias())
         cfl = std::make_unique<POCRAlias>(pag);
+#if SVF_ENABLE_MATRIX_CFL
+    else if (Options::MTXAlias())
+        cfl = std::make_unique<MTXAlias>(pag);
+#endif
     else
         cfl = std::make_unique<CFLAlias>(pag); // if no svfg is specified, we use CFLAlias as the default one.
 

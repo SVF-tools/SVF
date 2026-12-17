@@ -3,6 +3,7 @@
 #ifndef OPTIONS_H_
 #define OPTIONS_H_
 
+#include "Util/config.h"
 #include "Util/CommandLine.h"
 #include "Util/SVFStat.h"
 #include "MemoryModel/PTATY.h"
@@ -226,6 +227,11 @@ public:
     static const Option<bool> FlexSymMap;
     static const Option<bool>  PEGTransfer;
     static const Option<bool>  CFLSVFG;
+#if SVF_ENABLE_MATRIX_CFL
+    static const Option<bool> MTXCopyBackOnlyStarting;
+    static const Option<bool> MTXAlias;
+#endif
+
     static const Option<bool> POCRAlias;
     static const Option<bool> POCRHybrid;
     static const Option<bool> Customized;

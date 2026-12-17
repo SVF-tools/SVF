@@ -30,10 +30,15 @@
 #ifndef INCLUDE_CFL_CFLSolver_H_
 #define INCLUDE_CFL_CFLSolver_H_
 
-#include "Graphs/CFLGraph.h"
 #include "CFL/CFGrammar.h"
+#include "Graphs/CFLGraph.h"
 #include "Util/GeneralType.h"
 #include "Util/WorkList.h"
+#include "Util/config.h"
+#if SVF_ENABLE_MATRIX_CFL
+#    include "LAGraphX.h"
+#endif
+#include <memory>
 
 using namespace std;
 
@@ -106,6 +111,12 @@ protected:
     //@}
 
 protected:
+#if SVF_ENABLE_MATRIX_CFL
+    static void checkLAGraphResult(GrB_Info result, const char* operation,
+                                   const char* message);
+
+#endif
+
     CFLGraph* graph;
     CFGrammar* grammar;
     /// Worklist for resolution
@@ -114,6 +125,84 @@ protected:
     bool initialized = false;
 
 };
+
+#if SVF_ENABLE_MATRIX_CFL
+/// Shared GraphBLAS storage and graph conversion for matrix solvers.
+struct MatrixCFLSolverBase : public CFLSolver
+{
+    using MatrixOwner = std::unique_ptr<GrB_Matrix, decltype(&GrB_Matrix_free)>;
+
+    MatrixCFLSolverBase(CFLGraph* graph, CFGrammar* grammar);
+    MatrixCFLSolverBase(const MatrixCFLSolverBase&) = delete;
+    MatrixCFLSolverBase& operator=(const MatrixCFLSolverBase&) = delete;
+
+    std::unordered_map<NodeID, GrB_Index> SVFToLAGraphNodes;
+    std::unordered_map<GrB_Index, NodeID> LAGraphToSVFNodes;
+    // Owners must be destroyed before the slots they point into.
+    std::vector<GrB_Matrix> adjMatricesHolder;
+    std::vector<MatrixOwner> adjMatrices;
+    size_t nodeNum{};
+
+    void setupGraphNodesMaps();
+
+    void convertResultFromLAGraph(GrB_Matrix matrix, Symbol label);
+
+protected:
+    // The caller keeps slots alive and at a stable address until owners die.
+    static std::vector<MatrixOwner> ownMatrices(std::vector<GrB_Matrix>& slots);
+
+    void resetInputMatrices(size_t count);
+
+    void insertInputEdge(size_t matrixIndex, const CFLEdge* edge);
+};
+
+struct MTXSolver : public MatrixCFLSolverBase
+{
+    MTXSolver(CFLGraph* _graph, CFGrammar* _grammar);
+    std::vector<LAGraph_rule_WCNF> rules;
+    std::unordered_map<GrammarBase::Symbol, GrammarBase::Productions,
+                       CFGrammar::SymbolHash>
+        origRules;
+
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFToLAGraphNonTerm;
+    std::unordered_map<int, GrammarBase::Symbol> LAGraphToSVFNonTerm;
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFToLAGraphTerm;
+    std::unordered_map<int, GrammarBase::Symbol> LAGraphToSVFTerm;
+
+    // Synthetic terminal inputs preserve supplied nonterminal relations.
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFNonTermToLAGraphInput;
+
+    std::unordered_map<GrammarBase::Symbol, int, CFGrammar::SymbolHash>
+        SVFTermToLAGraphNonTerm;
+    std::unordered_map<int, GrammarBase::Symbol> LAGraphNonTermToSVFTerm;
+
+    int termsCount{};
+    int nonTermsCount{};
+    bool yetToBeSolved = false;
+
+    bool pushIntoWorklist(const CFLEdge* item) override;
+
+    bool isWorklistEmpty() override;
+
+    void setupTermMaps();
+    void setupNonTermMaps();
+
+    void handleSingleNonTermRules();
+    void convertGrammarToLAGraphRules();
+
+    void convertGraphToLAGraph();
+
+    void convertResultsFromLAGraph(const std::vector<GrB_Matrix>& outputs);
+
+    void initialize() override;
+
+    void solve() override;
+};
+
+#endif
 
 /// Solver Utilize CFLData
 class POCRSolver : public CFLSolver

@@ -144,6 +144,16 @@ private:
     CallSite2DummyValPN callsite2DummyValPN;        ///< Map an instruction to a dummy obj which created at an indirect callsite, which invokes a heap allocator
 };
 
+#if SVF_ENABLE_MATRIX_CFL
+class MTXAlias : public CFLAlias
+{
+public:
+    MTXAlias(PAG* pag);
+    void initializeSolver() override;
+};
+
+#endif
+
 class POCRAlias : public CFLAlias
 {
 public:
