@@ -402,29 +402,9 @@ void PAGBuilder::initialiseBaseObjVars()
             {
                 pag->addStackObjNode(id, oti, icfgNode);
             }
-            else if (auto fpValue = SVFUtil::dyn_cast<ConstantFP>(llvmValue))
-            {
-                pag->addConstantFPObjNode(
-                    id, oti, LLVMUtil::getDoubleValue(fpValue), icfgNode
-                );
-            }
-            else if (auto intValue = SVFUtil::dyn_cast<ConstantInt>(llvmValue))
-            {
-                pag->addConstantIntObjNode(
-                    id, oti, LLVMUtil::getIntegerValue(intValue), icfgNode
-                );
-            }
-            else if (SVFUtil::isa<ConstantPointerNull>(llvmValue))
-            {
-                pag->addConstantNullPtrObjNode(id, oti, icfgNode);
-            }
             else if (SVFUtil::isa<GlobalValue>(llvmValue))
             {
                 pag->addGlobalObjNode(id, oti, icfgNode);
-            }
-            else if (SVFUtil::isa<ConstantData, ConstantExpr, MetadataAsValue, BlockAddress, ConstantAggregate>(llvmValue))
-            {
-                pag->addConstantDataObjNode(id, oti, icfgNode);
             }
             // Add a generic object node for other types of values
             else
