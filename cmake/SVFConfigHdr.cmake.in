@@ -30,6 +30,7 @@
 #cmakedefine01 SVF_WARN_AS_ERROR
 #cmakedefine01 SVF_EXPORT_DYNAMIC
 #cmakedefine01 SVF_ENABLE_ASSERTIONS
+#cmakedefine01 SVF_ENABLE_MATRIX_CFL
 #cmakedefine SVF_SANITIZE "@SVF_SANITIZE@"
 
 // Expose the source/build locations of this SVF instance; only for legacy

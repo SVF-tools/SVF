@@ -246,6 +246,23 @@ void CFLAlias::solve()
     timeOfSolving += (end - start) / TIMEINTERVAL;
 }
 
+#if SVF_ENABLE_MATRIX_CFL
+MTXAlias::MTXAlias(PAG* pag) : CFLAlias(pag) {}
+
+AdvMTXAlias::AdvMTXAlias(PAG* pag) : CFLAlias(pag) {}
+
+void MTXAlias::initializeSolver()
+{
+    solver = new MTXSolver(graph, grammar);
+}
+
+void AdvMTXAlias::initializeSolver()
+{
+    solver = new AdvMTXSolver(graph, grammar);
+}
+
+#endif
+
 void POCRAlias::initializeSolver()
 {
     solver = new POCRSolver(graph, grammar);
