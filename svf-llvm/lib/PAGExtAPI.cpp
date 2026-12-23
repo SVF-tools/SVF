@@ -355,7 +355,8 @@ void PAGBuilder::addComplexConsForExt(Value *D, Value *S, const Value* szValue)
         (dstFieldBase != D && SVFUtil::isa<GlobalVariable>(dstFieldBase)) ||
         (srcFieldBase != S && SVFUtil::isa<GlobalVariable>(srcFieldBase));
     const bool useByteLayoutMemcpy =
-        hasRemappedGlobalBase || (dstLayoutType != dtype) || (srcLayoutType != stype);
+        hasRemappedGlobalBase || (dstLayoutType != dtype) || (srcLayoutType != stype) ||
+        (dstLayoutType != srcLayoutType);
     if (useByteLayoutMemcpy)
     {
         const SVFType* dstSVFType = llvmModuleSet()->getSVFType(dstLayoutType);
@@ -533,7 +534,9 @@ void PAGBuilder::handleExtCall(const CallBase* cs, const Function* callee)
             addComplexConsForExt(cs->getArgOperand(3), cs->getArgOperand(1), nullptr);
         else if(callee->getName().find("bcopy") != std::string::npos)
             addComplexConsForExt(cs->getArgOperand(1), cs->getArgOperand(0), cs->getArgOperand(2));
-        if(cs->arg_size() == 3)
+        if(callee->getName().find("memccpy") != std::string::npos)
+            addComplexConsForExt(cs->getArgOperand(0), cs->getArgOperand(1), cs->getArgOperand(3));
+        else if(cs->arg_size() == 3 || cs->arg_size() == 4)
             addComplexConsForExt(cs->getArgOperand(0), cs->getArgOperand(1), cs->getArgOperand(2));
         else
             addComplexConsForExt(cs->getArgOperand(0), cs->getArgOperand(1), nullptr);
