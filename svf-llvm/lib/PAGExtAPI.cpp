@@ -354,9 +354,13 @@ void PAGBuilder::addComplexConsForExt(Value *D, Value *S, const Value* szValue)
     const bool hasRemappedGlobalBase =
         (dstFieldBase != D && SVFUtil::isa<GlobalVariable>(dstFieldBase)) ||
         (srcFieldBase != S && SVFUtil::isa<GlobalVariable>(srcFieldBase));
+    /// Field-insensitive (or collapsed to one field) objects should not be
+    /// copied field-by-field; let the fallback field-index path handle them,
+    /// since it maps all fields to the representative field.
     const bool useByteLayoutMemcpy =
-        hasRemappedGlobalBase || (dstLayoutType != dtype) || (srcLayoutType != stype) ||
-        (dstLayoutType != srcLayoutType);
+        Options::MaxFieldLimit() > 1 &&
+        (hasRemappedGlobalBase || (dstLayoutType != dtype) || (srcLayoutType != stype) ||
+         (dstLayoutType != srcLayoutType));
     if (useByteLayoutMemcpy)
     {
         const SVFType* dstSVFType = llvmModuleSet()->getSVFType(dstLayoutType);
