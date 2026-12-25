@@ -73,6 +73,18 @@ bool SVFStmt::isPTAEdge() const
     return getSrcNode()->isPointer() && getDstNode()->isPointer();
 }
 
+bool CallPE::isPTAEdge() const
+{
+    if (!getRes()->isPointer())
+        return false;
+    for (const ValVar* op : getOpndVars())
+    {
+        if (op->isPointer())
+            return true;
+    }
+    return false;
+}
+
 const std::string SVFStmt::toString() const
 {
     std::string str;

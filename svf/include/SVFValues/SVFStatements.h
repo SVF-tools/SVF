@@ -901,6 +901,8 @@ public:
         return entry;
     }
 
+    virtual bool isPTAEdge() const override;
+
     virtual const std::string toString() const override;
 };
 

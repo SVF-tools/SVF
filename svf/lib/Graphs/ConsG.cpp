@@ -89,8 +89,13 @@ void ConstraintGraph::buildCG()
                 calls.end(); iter != eiter; ++iter)
     {
         const CallPE* callPE = SVFUtil::cast<CallPE>(*iter);
+        if (!callPE->getRes()->isPointer())
+            continue;
         for(u32_t i = 0; i < callPE->getOpVarNum(); i++)
-            addCopyCGEdge(callPE->getOpVarID(i), callPE->getResID());
+        {
+            if (callPE->getOpVar(i)->isPointer())
+                addCopyCGEdge(callPE->getOpVarID(i), callPE->getResID());
+        }
     }
 
     SVFStmt::SVFStmtSetTy& rets = getSVFStmtSet(SVFStmt::Ret);
@@ -106,8 +111,13 @@ void ConstraintGraph::buildCG()
                 tdfks.end(); iter != eiter; ++iter)
     {
         const TDForkPE* forkPE = SVFUtil::cast<TDForkPE>(*iter);
+        if (!forkPE->getRes()->isPointer())
+            continue;
         for(u32_t i = 0; i < forkPE->getOpVarNum(); i++)
-            addCopyCGEdge(forkPE->getOpVarID(i), forkPE->getResID());
+        {
+            if (forkPE->getOpVar(i)->isPointer())
+                addCopyCGEdge(forkPE->getOpVarID(i), forkPE->getResID());
+        }
     }
 
     SVFStmt::SVFStmtSetTy& tdjns = getSVFStmtSet(SVFStmt::ThreadJoin);

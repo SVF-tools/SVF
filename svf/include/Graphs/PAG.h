@@ -612,6 +612,20 @@ private:
             KindToPTASVFStmtSetMap[edge->getEdgeKind()].insert(edge);
         }
     }
+
+    /// Register an existing SVFStmt as a PTA edge once it becomes one
+    inline void registerPTAStmtIfNeeded(SVFStmt* edge)
+    {
+        if (edge->isPTAEdge())
+        {
+            if (KindToPTASVFStmtSetMap[edge->getEdgeKind()].insert(edge).second)
+            {
+                totalPTAPAGEdge++;
+                if (const ICFGNode* inst = edge->getICFGNode())
+                    icfgNode2PTASVFStmtsMap[inst].push_back(edge);
+            }
+        }
+    }
     /// Get/set method for function/callsite arguments and returns
     //@{
     /// Add function arguments
