@@ -68,7 +68,8 @@ class ICFGNode;
 // Forward declarations for the SlicedMTA slicing pipeline (see SlicedMTA impl).
 class SVFG;
 class FlowSensitive;
-class SlicedSVFGView;
+class ThreadAwareVFG;
+class BVDataPTAImpl;
 class MultiStageSlicer;
 class SingleSlicer;
 class SlicedUnifiedView;
@@ -252,7 +253,7 @@ private:
     //@{
     static void reportOriginalStatistics(PAG* pag);
     static std::set<const ICFGNode*> collectICFGNodes(
-        SVFG* svfg, const NodeBS& svfgNodeIds);
+        const ThreadAwareVFG* vfg, const NodeBS& vfgNodeIds);
     static void reportPTASliceStatistics(
         const std::set<const ICFGNode*>& icfgNodes);
     struct RaceDigests
@@ -296,8 +297,8 @@ private:
     // race pre-analysis, the thread-aware VFG_pre, and the main FSMPTA.
     AndersenWaveDiff* preAndersen = nullptr;
     ThreadCallGraph* threadCallGraph = nullptr;
-    std::unique_ptr<MTASVFGBuilder> preSVFGBuilder; // owns preSVFG
-    SVFG* preSVFG = nullptr;
+    /// The thread-aware VFG_pre.
+    std::unique_ptr<ThreadAwareVFG> preVFG;
     std::unique_ptr<MultiStageSlicer> multiStageSlicer;
     NodeBS preCandidateSolveNodeIds;
     std::unique_ptr<SingleSlicer> singleSlicer;
@@ -311,8 +312,7 @@ private:
     NodeBS singleSlicedSVFGNodeIds;
     std::unique_ptr<SlicedUnifiedView> mtaSlicedView;
     std::unique_ptr<SlicedUnifiedView> ptaSlicedView;
-    std::unique_ptr<SlicedSVFGView> slicedSVFGView;
-    std::unique_ptr<FlowSensitive> mainFSMPTA;
+    std::unique_ptr<BVDataPTAImpl> mainFSMPTA;
     std::unique_ptr<SlicedTCT> slicedTCT;
     std::unique_ptr<MHP> slicedMHP;
     std::unique_ptr<LockAnalysis> slicedLockAnalysis;

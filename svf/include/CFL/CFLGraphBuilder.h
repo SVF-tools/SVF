@@ -145,8 +145,17 @@ class VFCFLGraphBuilder :
     public CFLGraphBuilder
 {
 public:
-    /// Builds a bidirectional CFL graph by copying nodes and edges from a const graph that inherits from SVFG
-    CFLGraph* buildBigraph(SVFG *graph, Kind startKind, GrammarBase *grammar);
+    /// A value-flow edge of the graph to copy
+    struct VFEdge
+    {
+        NodeID src;
+        NodeID dst;
+        SVFG::EdgeKind kind;
+        CallSiteID csId;
+    };
+    /// Builds a bidirectional CFL graph from a value-flow graph with nodes
+    /// 0 .. nodeNum-1 and the given edges
+    CFLGraph* buildBigraph(u32_t nodeNum, const std::vector<VFEdge>& edges, Kind startKind, GrammarBase *grammar);
 
     /// Builds a bidirectional CFL graph by copying nodes and edges from any graph that inherits from GenericGraph
     /// Transfers Load and Store to copy edge and address edge to construct PEG style CFLGraph

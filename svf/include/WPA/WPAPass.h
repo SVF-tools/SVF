@@ -40,6 +40,8 @@
 #include "Util/GeneralType.h"
 #include "SVFValues/SVFType.h"
 
+#include <memory>
+
 namespace SVF
 {
 
@@ -47,6 +49,7 @@ class CallICFGNode;
 class PointerAnalysis;
 class PointsTo;
 class SVFG;
+class MemSSA;
 
 /*!
  * Whole program pointer analysis.
@@ -70,10 +73,7 @@ public:
     };
 
     /// Constructor needs TargetLibraryInfo to be passed to the AliasAnalysis
-    WPAPass()
-    {
-
-    }
+    WPAPass();
 
     /// Destructor
     virtual ~WPAPass();
@@ -111,7 +111,8 @@ private:
 
     PTAVector ptaVector;	///< all pointer analysis to be executed.
     PointerAnalysis* _pta;	///<  pointer analysis to be executed.
-    SVFG* _svfg;  ///< svfg generated through -ander pointer analysis
+    std::unique_ptr<SVFG> _svfg;  ///< svfg generated through -ander pointer analysis
+    std::unique_ptr<MemSSA> _mssa;     ///< its memory SSA, for mod-ref queries
 };
 
 } // End namespace SVF
