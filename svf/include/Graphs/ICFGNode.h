@@ -34,6 +34,7 @@
 #include "Graphs/BasicBlockG.h"
 #include "Graphs/GenericGraph.h"
 #include "Graphs/ICFGEdge.h"
+#include "SVFValues/SVFVariables.h"
 
 namespace SVF
 {
@@ -139,6 +140,14 @@ public:
     static inline bool classof(const SVFValue* node)
     {
         return isICFGNodeKinds(node->getNodeKind());
+    }
+
+    /// Whether node is in a loop
+    inline bool isInLoop() const
+    {
+        return
+            fun && bb && fun->getLoopAndDomInfo() &&
+            fun->getLoopAndDomInfo()->hasLoopInfo(bb);
     }
 
 protected:

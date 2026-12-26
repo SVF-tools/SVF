@@ -33,7 +33,6 @@
 #include "Graphs/ICFGNode.h"
 #include "Graphs/ICFGEdge.h"
 #include "Util/WorkList.h"
-#include "MemoryModel/SVFLoop.h"
 #include "SVFValues/SVFVariables.h"
 
 namespace SVF
@@ -60,8 +59,6 @@ public:
 
     typedef Map<const FunObjVar*, FunEntryICFGNode *> FunToFunEntryNodeMapTy;
     typedef Map<const FunObjVar*, FunExitICFGNode *> FunToFunExitNodeMapTy;
-    typedef std::vector<const SVFLoop *> SVFLoopVec;
-    typedef Map<const ICFGNode *, SVFLoopVec> ICFGNodeToSVFLoopVec;
 
     NodeID totalICFGNode;
 
@@ -69,7 +66,6 @@ private:
     FunToFunEntryNodeMapTy FunToFunEntryNodeMap; ///< map a function to its FunExitICFGNode
     FunToFunExitNodeMapTy FunToFunExitNodeMap; ///< map a function to its FunEntryICFGNode
     GlobalICFGNode* globalBlockNode; ///< unique basic block for all globals
-    ICFGNodeToSVFLoopVec icfgNodeToSVFLoopVec; ///< map ICFG node to the SVF loops where it resides
 
 public:
     /// Constructor
@@ -108,32 +104,6 @@ public:
 
     /// update ICFG for indirect calls
     void updateCallGraph(CallGraph* callgraph);
-
-    /// Whether node is in a loop
-    inline bool isInLoop(const ICFGNode *node)
-    {
-        auto it = icfgNodeToSVFLoopVec.find(node);
-        return it != icfgNodeToSVFLoopVec.end();
-    }
-
-    /// Insert (node, loop) to icfgNodeToSVFLoopVec
-    inline void addNodeToSVFLoop(const ICFGNode *node, const SVFLoop* loop)
-    {
-        icfgNodeToSVFLoopVec[node].push_back(loop);
-    }
-
-    /// Get loops where a node resides
-    inline SVFLoopVec& getSVFLoops(const ICFGNode *node)
-    {
-        auto it = icfgNodeToSVFLoopVec.find(node);
-        assert(it != icfgNodeToSVFLoopVec.end() && "node not in loop");
-        return it->second;
-    }
-
-    inline const ICFGNodeToSVFLoopVec& getIcfgNodeToSVFLoopVec() const
-    {
-        return icfgNodeToSVFLoopVec;
-    }
 
 protected:
     /// Add intraprocedural and interprocedural control-flow edges.
