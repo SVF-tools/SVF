@@ -211,20 +211,6 @@ ICFG::ICFG(): totalICFGNode(0), globalBlockNode(nullptr)
 
 ICFG::~ICFG()
 {
-    Set<const SVFLoop*> loops;
-    for (const auto &it: icfgNodeToSVFLoopVec)
-    {
-        for (const auto &loop: it.second)
-        {
-            loops.insert(loop);
-        }
-    }
-
-    for (const auto &it: loops)
-    {
-        delete it;
-    }
-    icfgNodeToSVFLoopVec.clear();
 }
 
 void ICFG::addICFGNode(ICFGNode* node)

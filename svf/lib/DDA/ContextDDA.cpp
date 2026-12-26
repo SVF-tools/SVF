@@ -363,7 +363,7 @@ bool ContextDDA::isHeapCondMemObj(const CxtVar& var, const StoreSVFGNode*)
                 return true;
             if(var.get_cond().isConcreteCxt() == false)
                 return true;
-            if(_pag->getICFG()->isInLoop(node))
+            if(node->isInLoop())
                 return true;
         }
     }

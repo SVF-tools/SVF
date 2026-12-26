@@ -766,12 +766,6 @@ const Option<bool> Options::Customized(
     false
 );
 
-const Option<bool> Options::LoopAnalysis(
-    "loop-analysis",
-    "Analyze every func and get loop info and loop bounds.",
-    true
-);
-
 const Option<u32_t> Options::LoopBound(
     "loop-bound",
     "Maximum number of loop",

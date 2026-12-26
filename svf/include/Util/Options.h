@@ -231,7 +231,6 @@ public:
     static const Option<bool> Customized;
 
     // Loop Analysis
-    static const Option<bool> LoopAnalysis;
     static const Option<u32_t> LoopBound;
 
     // Abstract Execution
