@@ -95,14 +95,19 @@ u32_t AccessPath::getElementNum(const SVFType* type) const
 /// Return byte offset from the beginning of the structure to the field where it is located for struct type
 ///
 // e.g. idxOperandVar: i32 2  idxOperandType: %struct.Student = type { i32, [i8 x 12], i32 }
-//  we accumulate field 0 (i32) byte size (4 Bytes), and field 1 ([i8x12]) byte size (12 Bytes)
-//  then the return byte offset is 16 Bytes.
+//  the return byte offset is 16 Bytes: field 0 (i32) takes 4 Bytes and field 1 ([i8x12]) 12 Bytes.
+//  The offset includes padding, e.g. field 1 of { i8, i32 } is at 4 and field 1 of <{ i8, i32 }> at 1.
+//  Without a known layout, we accumulate the byte sizes of the previous fields.
 u32_t AccessPath::getStructFieldOffset(const ValVar* idxOperandVar, const SVFStructType* idxOperandType) const
 {
     u32_t structByteOffset = 0;
     if (const ConstIntValVar*op = SVFUtil::dyn_cast<ConstIntValVar>(idxOperandVar))
     {
-        for (u32_t structField = 0; structField < (u32_t) op->getSExtValue(); ++structField)
+        const std::vector<u32_t>& offsets = idxOperandType->getFieldByteOffsets();
+        const u32_t fieldIdx = (u32_t) op->getSExtValue();
+        if (fieldIdx < offsets.size())
+            return offsets[fieldIdx];
+        for (u32_t structField = 0; structField < fieldIdx; ++structField)
         {
             u32_t flattenIdx = idxOperandType->getTypeInfo()->getFlattenedFieldIdxVec()[structField];
             structByteOffset += idxOperandType->getTypeInfo()->getOriginalElemType(flattenIdx)->getByteSize();
@@ -162,15 +167,8 @@ APOffset AccessPath::computeConstantByteOffset() const
         if (const SVFStructType* structType = SVFUtil::dyn_cast<SVFStructType>(type))
         {
             /// for (1) structType: %struct.DEST
-            ///   structField = 0, flattenIdx = 0, type2: int
-            ///   structField = 1, flattenIdx = 1, type2: char[10]
-            ///   structField = 2, flattenIdx = 11, type2: int[5]
-            for (u32_t structField = 0; structField < (u32_t)op->getSExtValue(); ++structField)
-            {
-                u32_t flattenIdx = structType->getTypeInfo()->getFlattenedFieldIdxVec()[structField];
-                type2 = structType->getTypeInfo()->getOriginalElemType(flattenIdx);
-                totalConstOffset += type2->getByteSize();
-            }
+            ///   op = 2: a takes 4 bytes, b takes 10 and 2 bytes of padding follow, so c is at 16
+            totalConstOffset += getStructFieldOffset(op, structType);
         }
         else
         {
