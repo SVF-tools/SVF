@@ -1184,8 +1184,7 @@ void PAGBuilder::visitBinaryOperator(BinaryOperator &inst)
     NodeID op1Node = getValueNode(op1);
     Value* op2 = inst.getOperand(1);
     NodeID op2Node = getValueNode(op2);
-    u32_t opcode = inst.getOpcode();
-    addBinaryOPEdge(op1Node, op2Node, dst, opcode);
+    addBinaryOPEdge(op1Node, op2Node, dst, getBinaryOpcode(inst));
 }
 
 /*!
@@ -1197,8 +1196,8 @@ void PAGBuilder::visitUnaryOperator(UnaryOperator &inst)
     assert(inst.getNumOperands() == 1 && "not one operand for Unary instruction?");
     Value* opnd = inst.getOperand(0);
     NodeID src = getValueNode(opnd);
-    u32_t opcode = inst.getOpcode();
-    addUnaryOPEdge(src, dst, opcode);
+    assert(inst.getOpcode() == Instruction::FNeg && "Unknown unary operator!");
+    addUnaryOPEdge(src, dst, UnaryOPStmt::FNeg);
 }
 
 /*!

@@ -1129,7 +1129,7 @@ private:
     u32_t opcode;
 
 public:
-    /// OpCode for BinaryOPStmt, enum value is same to llvm BinaryOperator (llvm/IR/Instruction.def)
+    /// OpCode for BinaryOPStmt, same names as llvm BinaryOperator (llvm/IR/Instruction.def)
     enum OpCode : unsigned
     {
         Add = 13,       // Sum of integers
@@ -1202,7 +1202,7 @@ private:
     u32_t opcode;
 
 public:
-    /// OpCode for UnaryOPStmt, enum value is same to llvm::UnaryOperator
+    /// OpCode for UnaryOPStmt, same name as llvm::UnaryOperator
     enum OpCode : unsigned
     {
         FNeg = 12

@@ -45,8 +45,6 @@
 #include "Graphs/CallGraph.h"
 #include "Util/CallGraphBuilder.h"
 
-#include <llvm/Passes/PassBuilder.h>
-
 using namespace std;
 using namespace SVF;
 
@@ -260,29 +258,10 @@ void LLVMModuleSet::prePassSchedule()
     }
 
     /// MergeFunctionRets Pass
-    std::unique_ptr<UnifyFunctionExitNodes> p2 =
-        std::make_unique<UnifyFunctionExitNodes>();
+    std::unique_ptr<MergeFunctionRets> p2 = std::make_unique<MergeFunctionRets>();
     for (Module &M : getLLVMModules())
     {
-        for (auto F = M.begin(), E = M.end(); F != E; ++F)
-        {
-            Function &fun = *F;
-            if (fun.isDeclaration())
-                continue;
-            llvm::PassBuilder PB;
-            llvm::LoopAnalysisManager LAM;
-            llvm::FunctionAnalysisManager FAM;
-            llvm::CGSCCAnalysisManager CGAM;
-            llvm::ModuleAnalysisManager MAM;
-            PB.registerModuleAnalyses(MAM);
-            PB.registerCGSCCAnalyses(CGAM);
-            PB.registerFunctionAnalyses(FAM);
-            PB.registerLoopAnalyses(LAM);
-            PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
-            llvm::FunctionPassManager FPM;
-            FPM.addPass(llvm::UnifyFunctionExitNodesPass());
-            FPM.run(fun, FAM);
-        }
+        p2->runOnModule(M);
     }
 }
 

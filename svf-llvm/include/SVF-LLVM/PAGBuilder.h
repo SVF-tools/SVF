@@ -518,6 +518,54 @@ protected:
         abort();
     }
 
+    /// Match LLVM's opcode by name, because its number depends on the LLVM
+    /// version: Add is 13 up to LLVM 22 and 14 in LLVM 23.
+    inline BinaryOPStmt::OpCode getBinaryOpcode(const BinaryOperator& inst)
+    {
+        switch (inst.getOpcode())
+        {
+        case Instruction::Add:
+            return BinaryOPStmt::Add;
+        case Instruction::FAdd:
+            return BinaryOPStmt::FAdd;
+        case Instruction::Sub:
+            return BinaryOPStmt::Sub;
+        case Instruction::FSub:
+            return BinaryOPStmt::FSub;
+        case Instruction::Mul:
+            return BinaryOPStmt::Mul;
+        case Instruction::FMul:
+            return BinaryOPStmt::FMul;
+        case Instruction::UDiv:
+            return BinaryOPStmt::UDiv;
+        case Instruction::SDiv:
+            return BinaryOPStmt::SDiv;
+        case Instruction::FDiv:
+            return BinaryOPStmt::FDiv;
+        case Instruction::URem:
+            return BinaryOPStmt::URem;
+        case Instruction::SRem:
+            return BinaryOPStmt::SRem;
+        case Instruction::FRem:
+            return BinaryOPStmt::FRem;
+        case Instruction::Shl:
+            return BinaryOPStmt::Shl;
+        case Instruction::LShr:
+            return BinaryOPStmt::LShr;
+        case Instruction::AShr:
+            return BinaryOPStmt::AShr;
+        case Instruction::And:
+            return BinaryOPStmt::And;
+        case Instruction::Or:
+            return BinaryOPStmt::Or;
+        case Instruction::Xor:
+            return BinaryOPStmt::Xor;
+        default:
+            assert (false && "Unknown binary operator!");
+            abort();
+        }
+    }
+
     /// Add Copy edge
     inline void addPhiStmt(NodeID res, NodeID opnd, const ICFGNode* pred)
     {
