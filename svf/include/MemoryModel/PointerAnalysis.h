@@ -385,6 +385,15 @@ public:
 
     void getVFnsFromCHA(const CallICFGNode* cs, VFunSet &vfns);
     void getVFnsFromPts(const CallICFGNode* cs, const PointsTo &target, VFunSet &vfns);
+    /// Whether the class hierarchy has vtables for a virtual call. A call through
+    /// a table of function pointers, as in `obj->table[1](obj)` in C or a call on
+    /// a Rust trait object, has the same instructions as a C++ virtual call but
+    /// no class. Its table is an ordinary object, so the points-to set of the
+    /// function pointer has the callees.
+    inline bool isResolvedByCHA(const CallICFGNode* cs) const
+    {
+        return cs->isVirtualCall() && chgraph->csHasVtblsBasedonCHA(cs);
+    }
     void connectVCallToVFns(const CallICFGNode* cs, const VFunSet &vfns, CallEdgeMap& newEdges);
     virtual void resolveCPPIndCalls(const CallICFGNode* cs,
                                     const PointsTo& target,
