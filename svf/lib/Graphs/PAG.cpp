@@ -323,7 +323,6 @@ CallPE* PAG::addCallPE(NodeID src, NodeID dst, const CallICFGNode* cs, const Fun
     else
     {
         it->second->addOpVar(opNode, cs);
-        registerPTAStmtIfNeeded(it->second);
         /// return null if we already added this CallPE
         return nullptr;
     }
@@ -390,7 +389,6 @@ TDForkPE* PAG::addThreadForkPE(NodeID src, NodeID dst, const CallICFGNode* cs, c
     else
     {
         it->second->addOpVar(opNode, cs);
-        registerPTAStmtIfNeeded(it->second);
         return nullptr;
     }
 }

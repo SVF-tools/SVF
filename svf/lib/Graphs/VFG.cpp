@@ -503,7 +503,10 @@ void VFG::addVFGNodes()
     {
         TDForkPE* forkedge = SVFUtil::cast<TDForkPE>(*iter);
         for(u32_t i = 0; i < forkedge->getOpVarNum(); i++)
-            addActualParmVFGNode(forkedge->getOpVar(i), forkedge->getOpCallICFGNode(i));
+        {
+            if (isInterestedSVFVar(forkedge->getOpVar(i)))
+                addActualParmVFGNode(forkedge->getOpVar(i), forkedge->getOpCallICFGNode(i));
+        }
     }
 
     // initialize actual parameter nodes
