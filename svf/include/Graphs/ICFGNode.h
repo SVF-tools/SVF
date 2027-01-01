@@ -339,12 +339,9 @@ class FunExitICFGNode : public InterICFGNode
 {
     friend class GraphDBClient;
 
-private:
-    const SVFVar *formalRet;
-
 public:
     FunExitICFGNode(NodeID id, const FunObjVar* f, const SVFBasicBlock* b)
-        : InterICFGNode(id, FunExitBlock), formalRet(nullptr)
+        : InterICFGNode(id, FunExitBlock)
     {
         this->fun = f;
         this->bb = b;
@@ -354,18 +351,6 @@ public:
     inline const FunObjVar* getFun() const override
     {
         return fun;
-    }
-
-    /// Return formal return parameter
-    inline const SVFVar *getFormalRet() const
-    {
-        return formalRet;
-    }
-
-    /// Add formal return parameter
-    inline void addFormalRet(const SVFVar *fr)
-    {
-        formalRet = fr;
     }
 
     ///Methods for support type inquiry through isa, cast, and dyn_cast:
