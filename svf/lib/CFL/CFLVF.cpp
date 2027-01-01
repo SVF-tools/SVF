@@ -54,6 +54,11 @@ void CFLVF::buildCFLGraph()
     cflChecker.check(grammarBase, &cflGraphBuilder, graph);
 }
 
+void CFLVF::initializeSolver()
+{
+    solver = new CFLSolver(graph, grammar);
+}
+
 void CFLVF::initialize()
 {
     // Parameter Checking
@@ -69,7 +74,7 @@ void CFLVF::initialize()
     normalizeCFLGrammar();
 
     // Initialize solver
-    solver = new CFLSolver(graph, grammar);
+    initializeSolver();
 }
 
 void CFLVF::checkParameter()
@@ -97,3 +102,20 @@ void CFLVF::finalize()
         graph->dump("CFLGraph");
     }
 }
+
+#if SVF_ENABLE_MATRIX_CFL
+MTXVF::MTXVF(PAG* pag) : CFLVF(pag) {}
+
+AdvMTXVF::AdvMTXVF(PAG* pag) : CFLVF(pag) {}
+
+void MTXVF::initializeSolver()
+{
+    solver = new MTXSolver(graph, grammar);
+}
+
+void AdvMTXVF::initializeSolver()
+{
+    solver = new AdvMTXSolver(graph, grammar);
+}
+
+#endif
