@@ -122,7 +122,8 @@ private:
      * aggregateCallArgs[%a][{0}] holds A, and
      * aggregateFieldNodes[(%a, {0})] holds V. obj, Addr(obj) and
      * Load(A) are created before instructions are visited; V is loaded at %x,
-     * the instruction after the call.
+     * the instruction after the call. The result of an invoke exists only at
+     * its normal destination, so V is loaded there.
      * All calls to make append their own A to match out_obj, even with unused
      * results. More demanded fields follow field-path order. These additions
      * affect only PAG; the LLVM signatures above do not change.
@@ -132,7 +133,7 @@ private:
     /// Slot addresses that each call to a modeled callee passes as output
     /// arguments, in field-path order, including calls with unused results.
     /// visitCallSite appends them after the call's ordinary arguments.
-    Map<const CallInst*, std::map<AggregateField, NodeID>> aggregateCallArgs;
+    Map<const CallBase*, std::map<AggregateField, NodeID>> aggregateCallArgs;
 
     /// Field paths extracted from each callee's returned aggregate.
     using AggregateReturnFields =
@@ -145,7 +146,7 @@ private:
                                      const SVFType* pointerType);
     void createAggregateCallSlots(const Function* fun,
                                   const SVFType* pointerType);
-    void addAggregateCallFields(const CallInst* call);
+    void addAggregateCallFields(const CallBase* call);
     void addAggregateReturnStores(ReturnInst& inst);
 
 public:

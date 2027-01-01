@@ -33,7 +33,6 @@
 #include "SVF-LLVM/BasicTypes.h"
 #include "SVF-LLVM/CHGBuilder.h"
 #include "SVF-LLVM/CppUtil.h"
-#include "SVF-LLVM/LLVMLoopAnalysis.h"
 #include "SVF-LLVM/LLVMUtil.h"
 #include "SVF-LLVM/ObjTypeInference.h"
 #include "SVF-LLVM/SymbolTableBuilder.h"
@@ -169,12 +168,6 @@ PAG* PAGBuilder::build()
     // dump ICFG
     if (Options::DumpICFG())
         pag->getICFG()->dump("icfg_initial");
-
-    if (Options::LoopAnalysis())
-    {
-        LLVMLoopAnalysis loopAnalysis;
-        loopAnalysis.build(pag->getICFG());
-    }
 
     // dump PAG as JSON
     if (!Options::DumpJson().empty())
@@ -1276,8 +1269,7 @@ void PAGBuilder::visitCallSite(CallBase* cs)
     if(!cs->getType()->isVoidTy())
         pag->addCallSiteRets(retBlockNode,pag->getValVar(getValueNode(cs)));
 
-    if (const auto* call = SVFUtil::dyn_cast<CallInst>(cs))
-        addAggregateCallFields(call);
+    addAggregateCallFields(cs);
 
     if (callBlockNode->isVirtualCall())
     {
@@ -1537,8 +1529,16 @@ bool PAGBuilder::getAggregateFieldNode(const Value* aggregate,
         if (const auto* phi = SVFUtil::dyn_cast<PHINode>(producer))
         {
             for (unsigned i = 0; i < operands.size(); ++i)
-                addPhiStmt(dst, aggregateFieldNodes.at(operands[i]),
-                           llvmModuleSet()->getICFGNode(phi->getIncomingBlock(i)->getTerminator()));
+            {
+                const Instruction* pred = phi->getIncomingBlock(i)->getTerminator();
+                NodeID src = aggregateFieldNodes.at(operands[i]);
+                // The result of an invoke is not defined at its call node.
+                // Read its field where the snapshot is loaded.
+                const ICFGNode* node = operands[i].first == pred ?
+                                       pag->getValVar(src)->getICFGNode() :
+                                       llvmModuleSet()->getICFGNode(pred);
+                addPhiStmt(dst, src, node);
+            }
         }
         else if (const auto* select = SVFUtil::dyn_cast<SelectInst>(producer))
             addSelectStmt(dst, aggregateFieldNodes.at(operands[0]),
@@ -1551,8 +1551,8 @@ bool PAGBuilder::getAggregateFieldNode(const Value* aggregate,
     return true;
 }
 
-/// Require a returning, nonvariadic definition whose uses are all ordinary
-/// direct calls with matching types, so each call can pass the output pointers.
+/// Require a returning, nonvariadic definition whose uses are all direct calls
+/// or invokes with matching types, so each can pass the output pointers.
 static bool canModelAggregateReturn(const Function* fun)
 {
     if (!fun || LLVMUtil::isExtCall(fun) || fun->isVarArg() ||
@@ -1561,8 +1561,10 @@ static bool canModelAggregateReturn(const Function* fun)
         return false;
     for (const User* user : fun->users())
     {
-        const auto* call = SVFUtil::dyn_cast<CallInst>(user);
-        if (!call || call->getCalledFunction() != fun ||
+        const auto* call = SVFUtil::dyn_cast<CallBase>(user);
+        // The result of a callbr is not modelled.
+        if (!call || SVFUtil::isa<CallBrInst>(call) ||
+                call->getCalledFunction() != fun ||
                 call->getFunctionType() != fun->getFunctionType())
             return false;
     }
@@ -1616,7 +1618,7 @@ PAGBuilder::discoverAggregateReturnFields()
         worklist.pop_back();
         if (!visited.insert(field).second || field.second.empty())
             continue;
-        if (const auto* call = SVFUtil::dyn_cast<CallInst>(field.first))
+        if (const auto* call = SVFUtil::dyn_cast<CallBase>(field.first))
         {
             const Function* callee = call->getCalledFunction();
             if (!canModelAggregateReturn(callee) ||
@@ -1664,18 +1666,18 @@ void PAGBuilder::createAggregateReturnParams(const Function* fun,
 /// At every call to fun, create a slot, its address and its snapshot for each
 /// output parameter (obj, A and V in the aggregate return example). The
 /// address is defined at the call, and the snapshot is loaded at the
-/// instruction after the call.
+/// instruction after the call, or at the normal destination of an invoke.
 void PAGBuilder::createAggregateCallSlots(const Function* fun,
         const SVFType* pointerType)
 {
     const auto& params = aggregateReturnParams.at(fun);
     // LLVM use-list order can change on bitcode reload. Order calls by
     // their ICFG IDs so each call receives the same slot IDs on readback.
-    std::vector<const CallInst*> calls;
+    std::vector<const CallBase*> calls;
     for (const User* user : fun->users())
-        calls.push_back(SVFUtil::cast<CallInst>(user));
-    std::sort(calls.begin(), calls.end(), [this](const CallInst* lhs,
-              const CallInst* rhs)
+        calls.push_back(SVFUtil::cast<CallBase>(user));
+    std::sort(calls.begin(), calls.end(), [this](const CallBase* lhs,
+              const CallBase* rhs)
     {
         return llvmModuleSet()->getCallICFGNode(lhs)->getId() <
                llvmModuleSet()->getCallICFGNode(rhs)->getId();
@@ -1683,11 +1685,14 @@ void PAGBuilder::createAggregateCallSlots(const Function* fun,
     const Value* savedValue = curVal;
     const SVFBasicBlock* savedBB = curBB;
     // Include calls with unused results to keep actual/formal lists aligned.
-    for (const CallInst* call : calls)
+    for (const CallBase* call : calls)
     {
         std::vector<const Instruction*> next;
         LLVMUtil::getNextInsts(call, next);
-        assert(next.size() == 1 && "ordinary call must have one continuation");
+        // An invoke has several continuations, and so has a call that an
+        // invoked intrinsic follows. The first is on the normal path:
+        // getNextInsts lists the normal destination of an invoke first.
+        assert(!next.empty() && "call has no continuation");
         const Instruction* continuation = next.front();
         auto& args = aggregateCallArgs[call];
         ICFGNode* callNode = llvmModuleSet()->getCallICFGNode(call);
@@ -1726,7 +1731,7 @@ void PAGBuilder::createAggregateCallSlots(const Function* fun,
 /// Append the slot addresses of call as actual output arguments and pass each
 /// to the callee's output parameter. createAggregateCallSlots has already
 /// created the slots, their addresses and the snapshot loads.
-void PAGBuilder::addAggregateCallFields(const CallInst* call)
+void PAGBuilder::addAggregateCallFields(const CallBase* call)
 {
     auto found = aggregateCallArgs.find(call);
     if (found == aggregateCallArgs.end())
