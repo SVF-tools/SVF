@@ -35,12 +35,6 @@ LLVMVer="${MajorLLVMVer}.${MinorLLVMVer}.${PatchLLVMVer}"
 LLVM_SDK_TAG="llvm_${MajorLLVMVer}"
 Z3Ver=4.15.4
 
-# MSYS2 Clang64 LLVM package revision for Windows MinGW
-# Pkg format: mingw-w64-clang-x86_64-*-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-${MSYS2_LLVM_BUILD}-any.pkg.tar.zst
-MSYS2_LLVM_PATCH="8"
-MSYS2_LLVM_BUILD="3"
-MSYS2_PKG_SUFFIX="${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-${MSYS2_LLVM_BUILD}-any"
-
 # Keep LLVM version suffix for version checking and better debugging.
 # Keep this consistent with LLVM_DIR in setup.sh and llvm_version in Dockerfile.
 LLVMHome="llvm-${LLVMVer}.obj"
@@ -346,38 +340,49 @@ ensure_llvm() {
 
     # In MinGW / MSYS2, use native MinGW LLVM installation matching MajorLLVMVer
     if [[ "$PLATFORM" == "windows-mingw" ]]; then
-        if [[ -d "/clang64/opt/llvm-${MajorLLVMVer}" ]]; then
-            export LLVM_DIR="/clang64/opt/llvm-${MajorLLVMVer}"
-            export PATH="/clang64/opt/llvm-${MajorLLVMVer}/bin:$PATH"
-            echo "Using MinGW system LLVM_DIR=$LLVM_DIR"
-            return
-        elif [[ -d "/mingw64/opt/llvm-${MajorLLVMVer}" ]]; then
-            export LLVM_DIR="/mingw64/opt/llvm-${MajorLLVMVer}"
-            export PATH="/mingw64/opt/llvm-${MajorLLVMVer}/bin:$PATH"
-            echo "Using MinGW system LLVM_DIR=$LLVM_DIR"
-            return
-        elif command -v "llvm-config-${MajorLLVMVer}" >/dev/null 2>&1; then
+        for candidate in \
+            "/clang64/opt/llvm${MajorLLVMVer}" \
+            "/clang64/opt/llvm-${MajorLLVMVer}" \
+            "/mingw64/opt/llvm${MajorLLVMVer}" \
+            "/mingw64/opt/llvm-${MajorLLVMVer}"
+        do
+            if [[ -d "$candidate" ]]; then
+                export LLVM_DIR="$candidate"
+                export PATH="$candidate/bin:$PATH"
+                echo "Using MinGW system LLVM_DIR=$LLVM_DIR"
+                return
+            fi
+        done
+
+        if command -v "llvm-config-${MajorLLVMVer}" >/dev/null 2>&1; then
             LLVM_DIR="$("llvm-config-${MajorLLVMVer}" --prefix)"
             export LLVM_DIR
             echo "Using MinGW system LLVM_DIR=$LLVM_DIR"
             return
         fi
 
-        # If LLVM is not yet installed in MSYS2, install pinned packages for MajorLLVMVer
+        # If LLVM is not yet installed in MSYS2, install versioned packages for MajorLLVMVer
         if command -v pacman >/dev/null 2>&1; then
             echo "Installing LLVM ${MajorLLVMVer} packages for MinGW in MSYS2..."
-            local msys_mirror="https://mirror.msys2.org/mingw/clang64"
-            local pkg_suffix="${MSYS2_PKG_SUFFIX}"
-            pacman -U --noconfirm --needed \
-                "${msys_mirror}/mingw-w64-clang-x86_64-libc%2B%2B-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-libunwind-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-llvm-libs-${pkg_suffix}.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-llvm-tools-${pkg_suffix}.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-llvm-${pkg_suffix}.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-clang-libs-${pkg_suffix}.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-compiler-rt-${pkg_suffix}.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-clang-${pkg_suffix}.pkg.tar.zst" \
-                "${msys_mirror}/mingw-w64-clang-x86_64-lld-${pkg_suffix}.pkg.tar.zst"
+            pacman -S --noconfirm --needed \
+                "mingw-w64-clang-x86_64-llvm${MajorLLVMVer}" \
+                "mingw-w64-clang-x86_64-clang${MajorLLVMVer}" \
+                "mingw-w64-clang-x86_64-lld${MajorLLVMVer}" \
+                "mingw-w64-clang-x86_64-compiler-rt${MajorLLVMVer}" \
+                "mingw-w64-clang-x86_64-libc++${MajorLLVMVer}" \
+                "mingw-w64-clang-x86_64-libunwind${MajorLLVMVer}"
+
+            for candidate in \
+                "/clang64/opt/llvm${MajorLLVMVer}" \
+                "/mingw64/opt/llvm${MajorLLVMVer}"
+            do
+                if [[ -d "$candidate" ]]; then
+                    export LLVM_DIR="$candidate"
+                    export PATH="$candidate/bin:$PATH"
+                    echo "Using MinGW system LLVM_DIR=$LLVM_DIR"
+                    return
+                fi
+            done
 
             if command -v llvm-config >/dev/null 2>&1; then
                 LLVM_DIR="$(llvm-config --prefix)"
@@ -580,6 +585,21 @@ build_svf() {
             -DSVF_EXPORT_DYNAMIC=OFF
             -DSVF_Z3=ON
         )
+        if [[ "$LLVM_DIR" == */opt/llvm* ]]; then
+            local msys_prefix="${LLVM_DIR%/opt/llvm*}"
+            local win_sysroot="$msys_prefix"
+            local win_llvm_dir="$LLVM_DIR"
+            if command -v cygpath >/dev/null 2>&1; then
+                win_sysroot="$(cygpath -m "$msys_prefix")"
+                win_llvm_dir="$(cygpath -m "$LLVM_DIR")"
+            fi
+            cmake_generator_args+=(
+                "-DCMAKE_C_FLAGS=--sysroot=${win_sysroot}"
+                "-DCMAKE_CXX_FLAGS=--sysroot=${win_sysroot} -isystem ${win_llvm_dir}/include/c++/v1"
+                "-DCMAKE_EXE_LINKER_FLAGS=-L${win_llvm_dir}/lib"
+                "-DCMAKE_SHARED_LINKER_FLAGS=-L${win_llvm_dir}/lib"
+            )
+        fi
     elif [[ "$PLATFORM" == ubuntu-* ]]; then
         if [[ "$RTTI" == "OFF" ]]; then
             local c_comp="${CC:-}"
