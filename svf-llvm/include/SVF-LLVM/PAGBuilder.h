@@ -205,12 +205,6 @@ public:
         return llvmModuleSet()->getObjectNode(V);
     }
 
-    /// getReturnNode - Return the node representing the unique return value of a function.
-    inline NodeID getReturnNode(const FunObjVar *func)
-    {
-        return pag->getReturnNode(func);
-    }
-
     /// getVarargNode - Return the node representing the unique variadic argument of a function.
     inline NodeID getVarargNode(const FunObjVar *func)
     {

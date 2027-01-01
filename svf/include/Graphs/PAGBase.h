@@ -77,7 +77,6 @@ public:
     //@}
 
 private:
-    FunObjVarToIDMapTy returnFunObjSymMap; ///< return map
     FunObjVarToIDMapTy varargFunObjSymMap; ///< vararg map
 
     /// (owned) All SVF Types
@@ -207,21 +206,12 @@ public:
     //@}
 
     /// Get different kinds of syms maps
-    //@{
-    inline FunObjVarToIDMapTy& retFunObjSyms()
-    {
-        return returnFunObjSymMap;
-    }
-
     inline FunObjVarToIDMapTy& varargFunObjSyms()
     {
         return varargFunObjSymMap;
     }
 
     //@}
-
-    /// GetReturnNode - Return the unique node representing the return value of a function
-    NodeID getReturnNode(const FunObjVar*func) const;
 
     /// getVarargNode - Return the unique node representing the variadic argument of a variadic function.
     NodeID getVarargNode(const FunObjVar*func) const;
