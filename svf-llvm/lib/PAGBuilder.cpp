@@ -666,7 +666,9 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
                 LLVMModuleSet::getLLVMModuleSet()->getTypeInference()->inferObjType(gepOp->getPointerOperand());
             if (const auto* arrTy = SVFUtil::dyn_cast<ArrayType>(baseObjType))
             {
-                if (arrTy->getElementType()->isPointerTy())
+                // With ModelArrays, the index of an i8 gep counts bytes, not elements
+                if (arrTy->getElementType()->isPointerTy() &&
+                        (!Options::ModelArrays() || gepOp->getSourceElementType()->isPointerTy()))
                 {
                     inferredPtrArrayTy = arrTy;
                     idxGepTy = llvmModuleSet()->getSVFType(arrTy);
@@ -685,6 +687,10 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
         {
             if (!Options::ModelArrays() && arrTy->getElementType()->isPointerTy())
                 continue;
+            // With ModelArrays every element is its own object, so an unknown
+            // index, as in table[k](), must not be read as element 0
+            if (!op && Options::ModelArrays())
+                isConst = false;
             if(!op || (arrTy->getArrayNumElements() <= (u32_t)LLVMUtil::getIntegerValue(op).first))
                 continue;
             APOffset idx = (u32_t)LLVMUtil::getIntegerValue(op).first;
@@ -712,6 +718,8 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
         {
             if (inferredPtrArrayTy)
             {
+                if (!op && Options::ModelArrays())
+                    isConst = false;
                 if (!op || (inferredPtrArrayTy->getArrayNumElements() <= (u32_t)LLVMUtil::getIntegerValue(op).first))
                     continue;
                 APOffset idx = (u32_t)LLVMUtil::getIntegerValue(op).first;
@@ -726,6 +734,12 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
             {
                 isConst = false;
             }
+
+            // With ModelArrays, indexing a pointer to structs or arrays (p[1].f)
+            // and a constant address (&table[1]) also reach another element
+            if (Options::ModelArrays() && (!op || !op->isZero()) &&
+                    (!gepOp->getSourceElementType()->isSingleValueType() || SVFUtil::isa<ConstantExpr>(V)))
+                isConst = false;
 
             // The actual index
             //s32_t idx = op->getSExtValue();
