@@ -1342,6 +1342,7 @@ static void generic_linkage(const t_index N, t_float * const D, t_members * cons
 */
 
 template <typename t_dissimilarity>
+[[maybe_unused]]
 static void MST_linkage_core_vector(const t_index N,
                                     t_dissimilarity & dist,
                                     cluster_result & Z2) {
@@ -1415,6 +1416,7 @@ static void MST_linkage_core_vector(const t_index N,
 }
 
 template <method_codes_vector method, typename t_dissimilarity>
+[[maybe_unused]]
 static void generic_linkage_vector(const t_index N,
                                    t_dissimilarity & dist,
                                    cluster_result & Z2) {
@@ -1614,6 +1616,7 @@ static void generic_linkage_vector(const t_index N,
 }
 
 template <method_codes_vector method, typename t_dissimilarity>
+[[maybe_unused]]
 static void generic_linkage_vector_alternative(const t_index N,
                                                t_dissimilarity & dist,
                                                cluster_result & Z2) {
