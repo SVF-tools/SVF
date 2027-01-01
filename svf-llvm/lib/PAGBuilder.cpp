@@ -33,7 +33,6 @@
 #include "SVF-LLVM/BasicTypes.h"
 #include "SVF-LLVM/CHGBuilder.h"
 #include "SVF-LLVM/CppUtil.h"
-#include "SVF-LLVM/LLVMLoopAnalysis.h"
 #include "SVF-LLVM/LLVMUtil.h"
 #include "SVF-LLVM/ObjTypeInference.h"
 #include "SVF-LLVM/SymbolTableBuilder.h"
@@ -169,12 +168,6 @@ PAG* PAGBuilder::build()
     // dump ICFG
     if (Options::DumpICFG())
         pag->getICFG()->dump("icfg_initial");
-
-    if (Options::LoopAnalysis())
-    {
-        LLVMLoopAnalysis loopAnalysis;
-        loopAnalysis.build(pag->getICFG());
-    }
 
     // dump PAG as JSON
     if (!Options::DumpJson().empty())
