@@ -89,8 +89,7 @@ void ConstraintGraph::buildCG()
                 calls.end(); iter != eiter; ++iter)
     {
         const CallPE* callPE = SVFUtil::cast<CallPE>(*iter);
-        if (!callPE->getRes()->isPointer())
-            continue;
+        assert(callPE->getRes()->isPointer() && "CallPE in PTA set must have pointer formal parameter");
         for(u32_t i = 0; i < callPE->getOpVarNum(); i++)
         {
             if (callPE->getOpVar(i)->isPointer())
@@ -111,8 +110,7 @@ void ConstraintGraph::buildCG()
                 tdfks.end(); iter != eiter; ++iter)
     {
         const TDForkPE* forkPE = SVFUtil::cast<TDForkPE>(*iter);
-        if (!forkPE->getRes()->isPointer())
-            continue;
+        assert(forkPE->getRes()->isPointer() && "TDForkPE in PTA set must have pointer formal parameter");
         for(u32_t i = 0; i < forkPE->getOpVarNum(); i++)
         {
             if (forkPE->getOpVar(i)->isPointer())
