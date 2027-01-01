@@ -244,8 +244,6 @@ typedef llvm::DINode DINode;
 typedef llvm::DINodeArray DINodeArray;
 #if LLVM_VERSION_MAJOR < 23
 typedef llvm::DITypeRefArray DITypeRefArray;
-#else
-typedef llvm::DITypeArray DITypeRefArray;
 #endif
 namespace dwarf = llvm::dwarf;
 
