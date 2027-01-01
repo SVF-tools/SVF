@@ -54,14 +54,6 @@ PAGBase::~PAGBase()
     destorySymTable();
 }
 
-
-NodeID PAGBase::getReturnNode(const FunObjVar *func) const
-{
-    FunObjVarToIDMapTy::const_iterator iter =  returnFunObjSymMap.find(func);
-    assert(iter!=returnFunObjSymMap.end() && "ret sym not found");
-    return iter->second;
-}
-
 NodeID PAGBase::getVarargNode(const FunObjVar *func) const
 {
     FunObjVarToIDMapTy::const_iterator iter =  varargFunObjSymMap.find(func);

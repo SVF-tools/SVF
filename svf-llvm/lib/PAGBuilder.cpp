@@ -111,8 +111,10 @@ PAG* PAGBuilder::build()
                 if (fun.doesNotReturn() == false &&
                         fun.getReturnType()->isVoidTy() == false)
                 {
-                    pag->addFunRet(svffun,
-                                   pag->getValVar(pag->getReturnNode(svffun)));
+                    pag->addFunRet(
+                        svffun,
+                        pag->getValVar(llvmModuleSet()->getReturnNode(&fun))
+                    );
                 }
 
                 /// To be noted, we do not record arguments which are in declared function without body
@@ -551,7 +553,6 @@ void PAGBuilder::initialiseNodes()
                         funObjVar,
                         llvmModuleSet()->getSVFType(iter->first->getType()), icfgNode);
         llvmModuleSet()->addToSVFVar2LLVMValueMap(llvmValue, pag->getGNode(iter->second));
-        pag->returnFunObjSymMap[funObjVar] = iter->second;
     }
 
     for (LLVMModuleSet::FunToIDMapTy::iterator iter =
@@ -1310,9 +1311,7 @@ void PAGBuilder::visitReturnInst(ReturnInst &inst)
 
     if(Value* src = inst.getReturnValue())
     {
-        const FunObjVar *F = llvmModuleSet()->getFunObjVar(inst.getParent()->getParent());
-
-        NodeID rnF = getReturnNode(F);
+        NodeID rnF = llvmModuleSet()->getReturnNode(inst.getParent()->getParent());
         NodeID vnS = getValueNode(src);
         const ICFGNode* icfgNode = llvmModuleSet()->getICFGNode(&inst);
         //vnS may be null if src is a null ptr
@@ -2017,7 +2016,7 @@ void PAGBuilder::handleDirectCall(CallBase* cs, const Function *F)
     //Does it actually return a ptr?
     if (!cs->getType()->isVoidTy())
     {
-        NodeID srcret = getReturnNode(svffun);
+        NodeID srcret = llvmModuleSet()->getReturnNode(F);
         FunExitICFGNode* exitICFGNode = pag->getICFG()->getFunExitICFGNode(svffun);
         addRetEdge(srcret, dstrec,callICFGNode, exitICFGNode);
     }
