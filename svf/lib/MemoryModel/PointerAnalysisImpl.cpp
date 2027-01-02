@@ -505,7 +505,7 @@ void BVDataPTAImpl::onTheFlyCallGraphSolve(const CallSiteToFunPtrMap& callsites,
     {
         const CallICFGNode* cs = iter->first;
 
-        if (cs->isVirtualCall())
+        if (isResolvedByCHA(cs))
         {
             const SVFVar* vtbl = cs->getVtablePtr();
             assert(vtbl != nullptr);
