@@ -25,6 +25,7 @@ jobs:
           install: >-
             mingw-w64-clang-x86_64-cmake
             mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-python
             mingw-w64-clang-x86_64-z3
             lcov
 

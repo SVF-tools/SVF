@@ -44,7 +44,7 @@ void CFLAlias::onTheFlyCallGraphSolve(const CallSiteToFunPtrMap& callsites, Call
     {
         const CallICFGNode* cs = iter->first;
 
-        if (cs->isVirtualCall())
+        if (isResolvedByCHA(cs))
         {
             const SVFVar* vtbl = cs->getVtablePtr();
 

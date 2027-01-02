@@ -207,11 +207,13 @@ void BufOverflowDetector::initExtAPIBufOverflowCheckRules()
     extAPIBufOverflowCheckRules["llvm_memcpy_p0i8_p0i8_i64"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memcpy_p0_p0_i64"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memcpy_p0i8_p0i8_i32"] = {{0, 2}, {1, 2}};
+    extAPIBufOverflowCheckRules["llvm_memcpy_p0_p0_i32"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memcpy"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memmove"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memmove_p0i8_p0i8_i64"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memmove_p0_p0_i64"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memmove_p0i8_p0i8_i32"] = {{0, 2}, {1, 2}};
+    extAPIBufOverflowCheckRules["llvm_memmove_p0_p0_i32"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["__memcpy_chk"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["memmove"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["bcopy"] = {{0, 2}, {1, 2}};
@@ -219,6 +221,7 @@ void BufOverflowDetector::initExtAPIBufOverflowCheckRules()
     extAPIBufOverflowCheckRules["__memmove_chk"] = {{0, 2}, {1, 2}};
     extAPIBufOverflowCheckRules["llvm_memset"] = {{0, 2}};
     extAPIBufOverflowCheckRules["llvm_memset_p0i8_i32"] = {{0, 2}};
+    extAPIBufOverflowCheckRules["llvm_memset_p0_i32"] = {{0, 2}};
     extAPIBufOverflowCheckRules["llvm_memset_p0i8_i64"] = {{0, 2}};
     extAPIBufOverflowCheckRules["llvm_memset_p0_i64"] = {{0, 2}};
     extAPIBufOverflowCheckRules["__memset_chk"] = {{0, 2}};
@@ -257,15 +260,19 @@ void BufOverflowDetector::detectExtAPI(const CallICFGNode* call)
 
     // Apply buffer overflow checks based on the determined API type
     BufferOverflowInfo info;
+    // Rules are keyed by the C-safe extapi.c spelling (llvm_memcpy_...),
+    // while LLVM keeps the dotted intrinsic name (llvm.memcpy....).
+    std::string calleeName = call->getCalledFunction()->getName();
+    std::replace(calleeName.begin(), calleeName.end(), '.', '_');
     if (extType == AbsExtAPI::MEMCPY)
     {
-        if (extAPIBufOverflowCheckRules.count(call->getCalledFunction()->getName()) == 0)
+        if (extAPIBufOverflowCheckRules.count(calleeName) == 0)
         {
             SVFUtil::errs() << "Warning: " << call->getCalledFunction()->getName() << " is not in the rules, please implement it\n";
             return;
         }
         std::vector<std::pair<u32_t, u32_t>> args =
-            extAPIBufOverflowCheckRules.at(call->getCalledFunction()->getName());
+            extAPIBufOverflowCheckRules.at(calleeName);
         for (auto arg : args)
         {
             IntervalValue offset = ae.getAbsValue(call->getArgument(arg.second), call).getInterval() - IntervalValue(1);
@@ -278,13 +285,13 @@ void BufOverflowDetector::detectExtAPI(const CallICFGNode* call)
     }
     else if (extType == AbsExtAPI::MEMSET)
     {
-        if (extAPIBufOverflowCheckRules.count(call->getCalledFunction()->getName()) == 0)
+        if (extAPIBufOverflowCheckRules.count(calleeName) == 0)
         {
             SVFUtil::errs() << "Warning: " << call->getCalledFunction()->getName() << " is not in the rules, please implement it\n";
             return;
         }
         std::vector<std::pair<u32_t, u32_t>> args =
-            extAPIBufOverflowCheckRules.at(call->getCalledFunction()->getName());
+            extAPIBufOverflowCheckRules.at(calleeName);
         for (auto arg : args)
         {
             IntervalValue offset = ae.getAbsValue(call->getArgument(arg.second), call).getInterval() - IntervalValue(1);
