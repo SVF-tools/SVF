@@ -516,8 +516,8 @@ bool FlowSensitive::processGep(const GepSVFGNode* edge)
                 continue;
             }
 
-            setObjFieldInsensitive(o);
-            tmpDstPts.set(getFIObjVar(o));
+            for (NodeID obj : getVariantGepObjVars(o, gepStmt->getAccessPath()))
+                tmpDstPts.set(obj);
         }
     }
     else

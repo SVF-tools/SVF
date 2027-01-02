@@ -225,7 +225,7 @@ private:
         addOutgoingEdge(outEdge);
     }
 
-    /// Check for incoming variable field GEP edges
+    /// Check for incoming variable field GEP edges that can reach any field
     inline bool hasIncomingVariantGepEdge() const
     {
         SVFStmt::KindToSVFStmtMapTy::const_iterator it = InEdgeKindToSetMap.find(SVFStmt::Gep);
@@ -233,7 +233,8 @@ private:
         {
             for(auto gep : it->second)
             {
-                if(SVFUtil::cast<GepStmt>(gep)->isVariantFieldGep())
+                const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep);
+                if(gepStmt->isVariantFieldGep() && gepStmt->getAccessPath().getFieldsOfUnknownArrayIdx().empty())
                     return true;
             }
         }

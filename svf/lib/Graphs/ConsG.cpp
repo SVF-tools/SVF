@@ -132,7 +132,7 @@ void ConstraintGraph::buildCG()
     {
         GepStmt* edge = SVFUtil::cast<GepStmt>(*iter);
         if(edge->isVariantFieldGep())
-            addVariantGepCGEdge(edge->getRHSVarID(),edge->getLHSVarID());
+            addVariantGepCGEdge(edge->getRHSVarID(),edge->getLHSVarID(),edge->getAccessPath().getFieldsOfUnknownArrayIdx());
         else
             addNormalGepCGEdge(edge->getRHSVarID(),edge->getLHSVarID(),edge->getAccessPath());
     }
@@ -276,14 +276,19 @@ NormalGepCGEdge*  ConstraintGraph::addNormalGepCGEdge(NodeID src, NodeID dst, co
 /*!
  * Add variant gep edge
  */
-VariantGepCGEdge* ConstraintGraph::addVariantGepCGEdge(NodeID src, NodeID dst)
+VariantGepCGEdge* ConstraintGraph::addVariantGepCGEdge(NodeID src, NodeID dst, const NodeBS& fields)
 {
     ConstraintNode* srcNode = getConstraintNode(src);
     ConstraintNode* dstNode = getConstraintNode(dst);
     if (hasEdge(srcNode, dstNode, ConstraintEdge::VariantGep))
+    {
+        auto* gep = SVFUtil::cast<VariantGepCGEdge>(getEdge(srcNode, dstNode, ConstraintEdge::VariantGep));
+        if (gep->getFields() != fields)
+            gep->setAnyField();
         return nullptr;
+    }
 
-    VariantGepCGEdge* edge = new VariantGepCGEdge(srcNode, dstNode, edgeIndex++);
+    VariantGepCGEdge* edge = new VariantGepCGEdge(srcNode, dstNode, fields, edgeIndex++);
 
     bool inserted = directEdgeSet.insert(edge).second;
     (void)inserted; // Suppress warning of unused variable under release build
@@ -371,8 +376,9 @@ void ConstraintGraph::reTargetDstOfEdge(ConstraintEdge* edge, ConstraintNode* ne
     }
     else if(VariantGepCGEdge* gep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge))
     {
+        const NodeBS fields = gep->getFields();
         removeDirectEdge(gep);
-        addVariantGepCGEdge(srcId,newDstNodeID);
+        addVariantGepCGEdge(srcId,newDstNodeID,fields);
     }
     else if(AddrCGEdge* addr = SVFUtil::dyn_cast<AddrCGEdge>(edge))
     {
@@ -415,8 +421,9 @@ void ConstraintGraph::reTargetSrcOfEdge(ConstraintEdge* edge, ConstraintNode* ne
     }
     else if(VariantGepCGEdge* gep = SVFUtil::dyn_cast<VariantGepCGEdge>(edge))
     {
+        const NodeBS fields = gep->getFields();
         removeDirectEdge(gep);
-        addVariantGepCGEdge(newSrcNodeID,dstId);
+        addVariantGepCGEdge(newSrcNodeID,dstId,fields);
     }
     else if(AddrCGEdge* addr = SVFUtil::dyn_cast<AddrCGEdge>(edge))
     {

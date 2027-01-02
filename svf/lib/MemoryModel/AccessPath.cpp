@@ -264,6 +264,46 @@ APOffset AccessPath::computeConstantOffset() const
     }
     return totalConstOffset;
 }
+
+/*!
+ * With ModelArrays every array element has its own fields, so a gep such as
+ *   getelementptr [2 x %struct.op], ptr @ops, i64 0, i64 %k
+ * reaches the first field of every element, and no other field.
+ */
+NodeBS AccessPath::getFieldsOfUnknownArrayIdx() const
+{
+    NodeBS fields;
+    // The first operand indexes the pointer, whose number of elements is not known
+    if (!Options::ModelArrays() || idxOperandPairs.size() < 2 ||
+            !idxOperandPairs[0].second || !idxOperandPairs[0].second->isPointerTy())
+        return NodeBS();
+
+    bool hasUnknownIdx = false;
+    fields.set(fldIdx);
+    for (const IdxOperandPair& pair : idxOperandPairs)
+    {
+        if (const auto* idx = SVFUtil::dyn_cast<ConstIntValVar>(pair.first))
+        {
+            if (idx->getSExtValue() < 0)
+                return NodeBS();
+            continue;   // already part of fldIdx
+        }
+        if (!pair.second || !SVFUtil::isa<SVFArrayType>(pair.second))
+            return NodeBS();
+        // Arrays of length 0 or 1 at the end of a struct may be longer than declared
+        const std::vector<u32_t>& elems = PAG::getPAG()->getTypeInfo(pair.second)->getFlattenedElemIdxVec();
+        if (elems.size() < 2 || fields.count() * elems.size() > Options::MaxFieldLimit())
+            return NodeBS();
+        NodeBS next;
+        for (u32_t field : fields)
+            for (u32_t elem : elems)
+                next.set(field + elem);
+        fields = next;
+        hasUnknownIdx = true;
+    }
+    return hasUnknownIdx ? fields : NodeBS();
+}
+
 /*!
  * Compute all possible locations according to offset and number-stride pairs.
  */

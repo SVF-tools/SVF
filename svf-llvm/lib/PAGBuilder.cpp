@@ -2173,6 +2173,8 @@ const Value* PAGBuilder::getBaseValueForExtArg(const Value* V)
         {
             if(const ConstantInt* op = SVFUtil::dyn_cast<ConstantInt>(gi.getOperand()))
                 totalidx += LLVMUtil::getIntegerValue(op).first;
+            else if (Options::ModelArrays())
+                totalidx = 1;   // &ops[k] is not always the start of ops
         }
         if(totalidx == 0 && !SVFUtil::isa<StructType>(value->getType()))
             value = gep->getPointerOperand();

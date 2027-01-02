@@ -165,9 +165,8 @@ CxtPtSet ContextDDA::processGepPts(const GepSVFGNode* gep, const CxtPtSet& srcPt
             const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep->getSVFStmt());
             if (gepStmt->isVariantFieldGep())
             {
-                setObjFieldInsensitive(ptd.get_id());
-                CxtVar var(ptd.get_cond(),getFIObjVar(ptd.get_id()));
-                tmpDstPts.set(var);
+                for (NodeID obj : getVariantGepObjVars(ptd.get_id(), gepStmt->getAccessPath()))
+                    tmpDstPts.set(CxtVar(ptd.get_cond(), obj));
             }
             else
             {

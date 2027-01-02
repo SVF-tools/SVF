@@ -323,6 +323,8 @@ private:
     VariantGepCGEdge(const VariantGepCGEdge &);  ///< place holder
     void operator=(const VariantGepCGEdge &); ///< place holder
 
+    NodeBS fields;  ///< Fields the edge can reach, empty if it can be any field
+
 public:
     /// Methods for support type inquiry through isa, cast, and dyn_cast:
     //@{
@@ -345,9 +347,20 @@ public:
     //@}
 
     /// Constructor
-    VariantGepCGEdge(ConstraintNode* s, ConstraintNode* d, EdgeID id)
-        : GepCGEdge(s,d,VariantGep,id)
+    VariantGepCGEdge(ConstraintNode* s, ConstraintNode* d, const NodeBS& fields, EdgeID id)
+        : GepCGEdge(s,d,VariantGep,id), fields(fields)
     {}
+
+    inline const NodeBS& getFields() const
+    {
+        return fields;
+    }
+
+    /// Two different geps now share this edge, so it can reach any field
+    inline void setAnyField()
+    {
+        fields.clear();
+    }
 };
 
 } // End namespace SVF
