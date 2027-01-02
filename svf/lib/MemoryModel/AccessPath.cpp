@@ -273,8 +273,11 @@ APOffset AccessPath::computeConstantOffset() const
 NodeBS AccessPath::getFieldsOfUnknownArrayIdx() const
 {
     NodeBS fields;
-    // The first operand indexes the pointer, whose number of elements is not known
-    if (!Options::ModelArrays() || idxOperandPairs.size() < 2 ||
+    if (!Options::ModelArrays() || idxOperandPairs.size() < 2)
+        return NodeBS();
+    // The first operand indexes the pointer, and fldIdx does not include it
+    const auto* ptrIdx = SVFUtil::dyn_cast<ConstIntValVar>(idxOperandPairs[0].first);
+    if (!ptrIdx || ptrIdx->getSExtValue() != 0 ||
             !idxOperandPairs[0].second || !idxOperandPairs[0].second->isPointerTy())
         return NodeBS();
 
