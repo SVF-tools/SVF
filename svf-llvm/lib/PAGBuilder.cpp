@@ -605,18 +605,30 @@ void PAGBuilder::initialiseNodes()
 
 }
 
-/*
-    https://github.com/SVF-tools/SVF/issues/524
-    Handling single value types, for constant index, including pointer, integer, etc
-    e.g. field_idx = getelementptr i8, %i8* %p, i64 -4
-    We can obtain the field index by inferring the byteoffset if %p is casted from a pointer to a struct
-    For another example, the following can be an array access.
-    e.g. field_idx = getelementptr i8, %struct_type %p, i64 1
-
-*/
-u32_t PAGBuilder::inferFieldIdxFromByteOffset(const llvm::GEPOperator* gepOp, DataLayout *dl, AccessPath& ap, APOffset idx)
+/*!
+ * Infer the flattened field index of a byte offset from a global, whose layout is known,
+ * e.g. 1 for &table[1], which Clang writes as getelementptr (i8, ptr @table, i64 8).
+ * Return false if the offset does not reach the start of a field or element.
+ * See also https://github.com/SVF-tools/SVF/issues/524
+ */
+bool PAGBuilder::inferFieldIdxFromByteOffset(const llvm::GEPOperator* gepOp, const DataLayout* dl,
+        llvm::APInt byteOffset, APOffset& idx)
 {
-    return 0;
+    const auto* glob = SVFUtil::dyn_cast<GlobalVariable>(gepOp->getPointerOperand());
+    if (!glob || !glob->getValueType()->isSized() ||
+            byteOffset.uge(dl->getTypeAllocSize(glob->getValueType()).getFixedValue()))
+        return false;
+    idx = 0;
+    Type* type = glob->getValueType();
+    while (!byteOffset.isZero())
+    {
+        const Type* parent = type;
+        const auto elem = dl->getGEPIndexForOffset(type, byteOffset);
+        if (!elem)
+            return false;
+        idx += pag->getFlattenedElemIdx(llvmModuleSet()->getSVFType(parent), elem->getZExtValue());
+    }
+    return true;
 }
 
 /*!
@@ -730,10 +742,23 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
             }
 
             // With ModelArrays, indexing a pointer to structs or arrays (p[1].f)
-            // and a constant address (&table[1]) also reach another element
-            if (Options::ModelArrays() && (!op || !op->isZero()) &&
-                    (!gepOp->getSourceElementType()->isSingleValueType() || SVFUtil::isa<ConstantExpr>(V)))
-                isConst = false;
+            // and a constant address (&table[1]) also reach another element.
+            // Keep the offset constant if the index and the layout are known
+            if (Options::ModelArrays() && (!op || !op->isZero()))
+            {
+                const Type* elemTy = gepOp->getSourceElementType();
+                APOffset offset = 0;
+                if (!elemTy->isSingleValueType())
+                {
+                    if (op && !op->isNegative())
+                        offset = op->getSExtValue() * pag->getNumOfFlattenElements(llvmModuleSet()->getSVFType(elemTy));
+                    else
+                        isConst = false;
+                }
+                else if (SVFUtil::isa<ConstantExpr>(V))
+                    isConst &= inferFieldIdxFromByteOffset(gepOp, dataLayout, byteOffset, offset);
+                ap.setFldIdx(ap.getConstantStructFldIdx() + offset);
+            }
 
             // The actual index
             //s32_t idx = op->getSExtValue();
