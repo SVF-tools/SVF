@@ -172,7 +172,7 @@ public:
     CopyCGEdge* addCopyCGEdge(NodeID src, NodeID dst);
     /// Add Gep edge
     NormalGepCGEdge* addNormalGepCGEdge(NodeID src, NodeID dst, const AccessPath& ap);
-    VariantGepCGEdge* addVariantGepCGEdge(NodeID src, NodeID dst);
+    VariantGepCGEdge* addVariantGepCGEdge(NodeID src, NodeID dst, const NodeBS& fields);
     /// Add Load edge
     LoadCGEdge* addLoadCGEdge(NodeID src, NodeID dst);
     /// Add Store edge

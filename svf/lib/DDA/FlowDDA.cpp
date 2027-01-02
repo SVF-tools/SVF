@@ -151,8 +151,8 @@ PointsTo FlowDDA::processGepPts(const GepSVFGNode* gep, const PointsTo& srcPts)
             const GepStmt* gepStmt = SVFUtil::cast<GepStmt>(gep->getSVFStmt());
             if (gepStmt->isVariantFieldGep())
             {
-                setObjFieldInsensitive(ptd);
-                tmpDstPts.set(getFIObjVar(ptd));
+                for (NodeID obj : getVariantGepObjVars(ptd, gepStmt->getAccessPath()))
+                    tmpDstPts.set(obj);
             }
             else
             {

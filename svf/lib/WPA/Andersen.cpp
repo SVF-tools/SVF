@@ -653,7 +653,7 @@ bool Andersen::processGepPts(const PointsTo& pts, const GepCGEdge* edge)
     numOfProcessedGep++;
 
     PointsTo tmpDstPts;
-    if (SVFUtil::isa<VariantGepCGEdge>(edge))
+    if (const VariantGepCGEdge* variantGepEdge = SVFUtil::dyn_cast<VariantGepCGEdge>(edge))
     {
         // If a pointer is connected by a variant gep edge,
         // then set this memory object to be field insensitive,
@@ -668,6 +668,14 @@ bool Andersen::processGepPts(const PointsTo& pts, const GepCGEdge* edge)
 
             if (!isFieldInsensitive(o))
             {
+                // Only an array index is unknown, so keep the fields apart.
+                if (!variantGepEdge->getFields().empty())
+                {
+                    for (u32_t field : variantGepEdge->getFields())
+                        tmpDstPts.set(consCG->getGepObjVar(o, field));
+                    continue;
+                }
+
                 setObjFieldInsensitive(o);
                 consCG->addNodeToBeCollapsed(consCG->getBaseObjVarID(o));
             }

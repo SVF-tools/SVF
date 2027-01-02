@@ -154,6 +154,10 @@ public:
     /// Return TRUE if this is a constant location set.
     bool isConstantOffset() const;
 
+    /// Return the fields a gep with an unknown array index can reach, e.g. read of every
+    /// element for ops[k].read. Empty if something else than such an index is unknown.
+    NodeBS getFieldsOfUnknownArrayIdx() const;
+
     /// Return TRUE if we share any location in common with RHS
     inline bool intersects(const AccessPath& RHS) const
     {

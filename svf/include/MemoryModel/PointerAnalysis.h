@@ -308,6 +308,21 @@ public:
         const BaseObjVar* baseObj = pag->getBaseObject(id);
         return baseObj->isFieldInsensitive();
     }
+    /// Objects a variant gep reaches from id. Makes id field-insensitive unless
+    /// only an array index is unknown.
+    inline NodeBS getVariantGepObjVars(NodeID id, const AccessPath& ap)
+    {
+        NodeBS objs;
+        if (!isFieldInsensitive(id))
+            for (u32_t field : ap.getFieldsOfUnknownArrayIdx())
+                objs.set(getGepObjVar(id, field));
+        if (objs.empty())
+        {
+            setObjFieldInsensitive(id);
+            objs.set(getFIObjVar(id));
+        }
+        return objs;
+    }
     ///@}
 
     /// Whether print statistics

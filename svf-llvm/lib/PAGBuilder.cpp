@@ -679,6 +679,10 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
         {
             if (!Options::ModelArrays() && arrTy->getElementType()->isPointerTy())
                 continue;
+            // With ModelArrays every element is its own object, so an unknown
+            // index, as in table[k](), must not be read as element 0
+            if (!op && Options::ModelArrays())
+                isConst = false;
             if(!op || (arrTy->getArrayNumElements() <= (u32_t)LLVMUtil::getIntegerValue(op).first))
                 continue;
             APOffset idx = (u32_t)LLVMUtil::getIntegerValue(op).first;
@@ -706,6 +710,8 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
         {
             if (inferredPtrArrayTy)
             {
+                if (!op && Options::ModelArrays())
+                    isConst = false;
                 if (!op || (inferredPtrArrayTy->getArrayNumElements() <= (u32_t)LLVMUtil::getIntegerValue(op).first))
                     continue;
                 APOffset idx = (u32_t)LLVMUtil::getIntegerValue(op).first;
@@ -716,7 +722,8 @@ bool PAGBuilder::computeGepOffset(const User *V, AccessPath& ap)
             // If it's a non-constant offset access
             // If its point-to target is struct or array, it's likely an array accessing (%result = gep %struct.A* %a, i32 %non-const-index)
             // If its point-to target is single value (pointer arithmetic), then it's a variant gep (%result = gep i8* %p, i32 %non-const-index)
-            if(!op && gepTy->isPointerTy() && gepOp->getSourceElementType()->isSingleValueType())
+            // With ModelArrays, %A[k] may also be another element with its own fields, so it is a variant gep too
+            if(!op && gepTy->isPointerTy() && (gepOp->getSourceElementType()->isSingleValueType() || Options::ModelArrays()))
             {
                 isConst = false;
             }
@@ -2134,6 +2141,8 @@ const Value* PAGBuilder::getBaseValueForExtArg(const Value* V)
         {
             if(const ConstantInt* op = SVFUtil::dyn_cast<ConstantInt>(gi.getOperand()))
                 totalidx += LLVMUtil::getIntegerValue(op).first;
+            else if (Options::ModelArrays())
+                totalidx = 1;   // &ops[k] is not always the start of ops
         }
         if(totalidx == 0 && !SVFUtil::isa<StructType>(value->getType()))
             value = gep->getPointerOperand();
