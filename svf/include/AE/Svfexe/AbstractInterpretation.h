@@ -323,9 +323,11 @@ private:
                                      const AddressValue& lhs,
                                      const AddressValue& rhs) const;
 
+    /// bits: width of the integer operands, used by unsigned predicates
     IntervalValue evaluateIntervalCmp(u32_t predicate,
                                       const IntervalValue& lhs,
-                                      const IntervalValue& rhs) const;
+                                      const IntervalValue& rhs,
+                                      u32_t bits) const;
 
     void updateStateOnCmp(const CmpStmt *cmp);
 
