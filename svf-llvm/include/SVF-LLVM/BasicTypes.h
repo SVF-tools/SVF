@@ -51,8 +51,6 @@
 #include <llvm/Analysis/ScalarEvolution.h>
 #include <llvm/Analysis/ScalarEvolutionExpressions.h>
 
-#include <llvm/Transforms/Utils/UnifyFunctionExitNodes.h>
-
 #include <llvm/Support/SourceMgr.h>
 
 #include <llvm/Bitcode/BitcodeWriter.h>		// for WriteBitcodeToFile
@@ -74,7 +72,6 @@ typedef llvm::GlobalObject GlobalObject;
 typedef llvm::Use Use;
 typedef llvm::ModulePass ModulePass;
 typedef llvm::IRBuilder<> IRBuilder;
-typedef llvm::UnifyFunctionExitNodesPass UnifyFunctionExitNodes;
 
 /// LLVM Basic classes
 typedef llvm::Value Value;
@@ -245,7 +242,9 @@ typedef llvm::DIBasicType DIBasicType;
 typedef llvm::DISubrange DISubrange;
 typedef llvm::DINode DINode;
 typedef llvm::DINodeArray DINodeArray;
+#if LLVM_VERSION_MAJOR < 23
 typedef llvm::DITypeRefArray DITypeRefArray;
+#endif
 namespace dwarf = llvm::dwarf;
 
 // Iterators.

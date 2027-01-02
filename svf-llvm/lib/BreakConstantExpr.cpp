@@ -285,6 +285,71 @@ BreakConstantGEPs::runOnModule (Module & module)
     return modified;
 }
 
+//
+// Function: branchTo()
+//
+// Description:
+//  Replace the terminators of the given basic blocks by branches to exit.
+//
+static void
+branchTo (const std::vector<BasicBlock*>& blocks, BasicBlock* exit)
+{
+    for (BasicBlock* bb : blocks)
+    {
+        bb->getTerminator()->eraseFromParent();
+        IRBuilder(bb).CreateBr(exit);
+    }
+}
 
+//
+// Method: runOnModule()
+//
+// Description:
+//  Entry point for this LLVM pass.
+//
+// Return value:
+//  true  - The Module was modified.
+//  false - The Module was not modified.
+//
+bool
+MergeFunctionRets::runOnModule (Module & module)
+{
+    bool modified = false;
+    for (Function& fun : module)
+    {
+        std::vector<BasicBlock*> unreachables, returns;
+        for (BasicBlock& bb : fun)
+        {
+            if (SVFUtil::isa<UnreachableInst>(bb.getTerminator()))
+                unreachables.push_back(&bb);
+            else if (SVFUtil::isa<ReturnInst>(bb.getTerminator()))
+                returns.push_back(&bb);
+        }
 
+        if (unreachables.size() > 1)
+        {
+            BasicBlock* exit = BasicBlock::Create(fun.getContext(), "UnifiedUnreachableBlock", &fun);
+            IRBuilder(exit).CreateUnreachable();
+            branchTo(unreachables, exit);
+            modified = true;
+        }
 
+        if (returns.size() > 1)
+        {
+            BasicBlock* exit = BasicBlock::Create(fun.getContext(), "UnifiedReturnBlock", &fun);
+            IRBuilder builder(exit);
+            if (fun.getReturnType()->isVoidTy())
+                builder.CreateRetVoid();
+            else
+            {
+                PHINode* phi = builder.CreatePHI(fun.getReturnType(), returns.size(), "UnifiedRetVal");
+                for (BasicBlock* bb : returns)
+                    phi->addIncoming(SVFUtil::cast<ReturnInst>(bb->getTerminator())->getReturnValue(), bb);
+                builder.CreateRet(phi);
+            }
+            branchTo(returns, exit);
+            modified = true;
+        }
+    }
+    return modified;
+}

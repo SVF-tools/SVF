@@ -28,7 +28,7 @@ SVFHOME="${SCRIPT_DIR}"
 sysOS=$(uname -s)
 arch=$(uname -m)
 
-MajorLLVMVer=22
+MajorLLVMVer=23
 MinorLLVMVer=1
 PatchLLVMVer=0
 LLVMVer="${MajorLLVMVer}.${MinorLLVMVer}.${PatchLLVMVer}"
@@ -38,7 +38,7 @@ Z3Ver=4.15.4
 # MSYS2 Clang64 LLVM package revision for Windows MinGW
 # Pkg format: mingw-w64-clang-x86_64-*-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-${MSYS2_LLVM_BUILD}-any.pkg.tar.zst
 MSYS2_LLVM_PATCH="8"
-MSYS2_LLVM_BUILD="3"
+MSYS2_LLVM_BUILD="2"
 MSYS2_PKG_SUFFIX="${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-${MSYS2_LLVM_BUILD}-any"
 
 # Keep LLVM version suffix for version checking and better debugging.
@@ -51,6 +51,10 @@ UbuntuArmLLVM="https://github.com/llvm/llvm-project/releases/download/llvmorg-${
 UbuntuLLVM_RTTI="https://github.com/SVF-tools/SVF/releases/download/SVF-3.3/llvm-${LLVMVer}-ubuntu26-rtti-x86-64.tar.gz"
 UbuntuLLVM="https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVMVer}/LLVM-${LLVMVer}-Linux-X64.tar.xz"
 WindowsLLVM="https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVMVer}/clang+llvm-${LLVMVer}-x86_64-pc-windows-msvc.tar.xz"
+# The LLVM package for Windows MSVC needs static zlib and zstd libraries but does not contain them.
+# Use the versions that LLVM builds it with (llvm/utils/release/build_llvm_release.bat).
+WindowsZlib="https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz"
+WindowsZstd="https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz"
 SourceLLVM="https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-${LLVMVer}.zip"
 
 Z3PrebuiltBase="https://github.com/SVF-tools/SVF-npm/raw/prebuilt-libs"
@@ -338,6 +342,41 @@ download_llvm_prebuilt() {
     fi
 }
 
+# Builds static zlib and zstd libraries into the downloaded LLVM package for Windows MSVC.
+build_windows_llvm_deps() {
+    local deps_dir="llvm-deps"
+    local cmake_args=(
+        -G "Ninja"
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_C_COMPILER=cl
+        -DCMAKE_CXX_COMPILER=cl
+    )
+
+    echo "Building zlib and zstd for LLVM ${LLVMVer}."
+    rm -rf "$deps_dir"
+    mkdir -p "$deps_dir/zlib" "$deps_dir/zstd"
+    generic_download_file "$WindowsZlib" "$deps_dir/zlib.tar.gz"
+    generic_download_file "$WindowsZstd" "$deps_dir/zstd.tar.gz"
+    tar -xf "$deps_dir/zlib.tar.gz" -C "$deps_dir/zlib" --strip-components 1
+    # The tests of zstd contain symbolic links, which Windows may not allow.
+    tar -xf "$deps_dir/zstd.tar.gz" -C "$deps_dir/zstd" --strip-components 1 --exclude "*/tests/*"
+
+    # LLVM is linked with the static runtime library. zstd has its own option for it.
+    cmake "${cmake_args[@]}" -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF \
+        -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+        -S "$deps_dir/zlib" -B "$deps_dir/zlib-build"
+    cmake "${cmake_args[@]}" -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_PROGRAMS=OFF \
+        -DZSTD_USE_STATIC_RUNTIME=ON \
+        -S "$deps_dir/zstd/build/cmake" -B "$deps_dir/zstd-build"
+
+    local lib
+    for lib in zlib zstd; do
+        cmake --build "$deps_dir/$lib-build" -j "$jobs"
+        cmake --install "$deps_dir/$lib-build" --prefix "$LLVMHome"
+    done
+    rm -rf "$deps_dir"
+}
+
 ensure_llvm() {
     if [[ -n "${LLVM_DIR:-}" && -d "$LLVM_DIR" ]]; then
         echo "Using existing LLVM_DIR=$LLVM_DIR"
@@ -370,6 +409,7 @@ ensure_llvm() {
             local pkg_suffix="${MSYS2_PKG_SUFFIX}"
             pacman -U --noconfirm --needed \
                 "${msys_mirror}/mingw-w64-clang-x86_64-libc%2B%2B-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
+                "${msys_mirror}/mingw-w64-clang-x86_64-libc%2B%2B-runtime-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
                 "${msys_mirror}/mingw-w64-clang-x86_64-libunwind-${MajorLLVMVer}.${MinorLLVMVer}.${MSYS2_LLVM_PATCH}-1-any.pkg.tar.zst" \
                 "${msys_mirror}/mingw-w64-clang-x86_64-llvm-libs-${pkg_suffix}.pkg.tar.zst" \
                 "${msys_mirror}/mingw-w64-clang-x86_64-llvm-tools-${pkg_suffix}.pkg.tar.zst" \
@@ -400,6 +440,10 @@ ensure_llvm() {
         case "$PLATFORM" in
             macos-*)
                 install_llvm_with_brew
+                ;;
+            windows-msvc)
+                download_llvm_prebuilt
+                build_windows_llvm_deps
                 ;;
             ubuntu-*|windows-*)
                 download_llvm_prebuilt
@@ -562,6 +606,15 @@ build_svf() {
             -DSVF_EXPORT_DYNAMIC=OFF
             -DSVF_Z3=ON
         )
+        # The libraries of build_windows_llvm_deps, whose names CMake does not look for
+        if [[ -f "$LLVM_DIR/lib/zs.lib" ]]; then
+            cmake_generator_args+=(
+                "-DZLIB_INCLUDE_DIR=$LLVM_DIR/include"
+                "-DZLIB_LIBRARY=$LLVM_DIR/lib/zs.lib"
+                "-Dzstd_INCLUDE_DIR=$LLVM_DIR/include"
+                "-Dzstd_LIBRARY=$LLVM_DIR/lib/zstd_static.lib"
+            )
+        fi
     elif [[ "$PLATFORM" == "windows-mingw" ]]; then
         local c_comp="${CC:-clang}"
         local cxx_comp="${CXX:-clang++}"
