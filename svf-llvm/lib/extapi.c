@@ -16,8 +16,8 @@
         ALLOC_STACK_RET,   // returns a pointer to a newly allocated stack object
         REALLOC_HEAP_RET,  
         ReallocPtr:Argi,   // a REALLOC_HEAP_RET function moves the contents of the block in argument i to the new object
-        MEMSET,            // memcpy() operations
-        MEMCPY,            // memset() operations
+        MEMSET,            // memset() operations
+        MEMCPY,            // memcpy() operations
         STRLEN,            // reads modeled fields of argument 0; clients compute the length
         OVERWRITE,         // svf function overwrite app function
         STORE_TOP:Argi+,   // store nondeterministic top values through argument i and following arguments
@@ -723,7 +723,67 @@ __attribute__((annotate("MEMCPY")))
 void llvm_memmove_p0_p0_i32(char* dst, char* src, int sz, int flag){}
 
 __attribute__((annotate("MEMCPY")))
-void __memcpy_chk(char* dst, char* src, int sz, int flag){}
+void *__memcpy_chk(void *dst, const void *src, size_t n, size_t dstSize)
+{
+    return NULL;
+}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_memcpy_inline_p0_p0_i32(void *dst, const void *src, unsigned int n, _Bool isVolatile){}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_memcpy_inline_p0_p0_i64(void *dst, const void *src, unsigned long long n, _Bool isVolatile){}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_memcpy_element_unordered_atomic_p0_p0_i32(void *dst, const void *src, unsigned int n, unsigned int elementSize){}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_memcpy_element_unordered_atomic_p0_p0_i64(void *dst, const void *src, unsigned long long n, unsigned int elementSize){}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_memmove_element_unordered_atomic_p0_p0_i32(void *dst, const void *src, unsigned int n, unsigned int elementSize){}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_memmove_element_unordered_atomic_p0_p0_i64(void *dst, const void *src, unsigned long long n, unsigned int elementSize){}
+
+__attribute__((annotate("MEMCPY")))
+void llvm_hexagon_vmemcpy(void *dst, const void *src, unsigned int n){}
+
+__attribute__((annotate("MEMCPY")))
+void *memcpy(void *dst, const void *src, size_t n)
+{
+    return NULL;
+}
+
+__attribute__((annotate("MEMCPY")))
+void *mempcpy(void *dst, const void *src, size_t n)
+{
+    return NULL;
+}
+
+__attribute__((annotate("MEMCPY")))
+void *__mempcpy_chk(void *dst, const void *src, size_t n, size_t dstSize)
+{
+    return NULL;
+}
+
+__attribute__((annotate("MEMCPY")))
+void *__memccpy_chk(void *dst, const void *src, int c, size_t n, size_t dstSize)
+{
+    return NULL;
+}
+
+__attribute__((annotate("MEMCPY")))
+wchar_t *wmemcpy(wchar_t *dst, const wchar_t *src, size_t n)
+{
+    return NULL;
+}
+
+__attribute__((annotate("MEMCPY")))
+wchar_t *wmemmove(wchar_t *dst, const wchar_t *src, size_t n)
+{
+    return NULL;
+}
 
 __attribute__((annotate("MEMCPY")))
 void *memmove(void *str1, const void *str2, unsigned long n)
@@ -741,7 +801,10 @@ void *memccpy( void *__restrict dest, const void *__restrict src, int c, unsigne
 }
 
 __attribute__((annotate("MEMCPY")))
-void __memmove_chk(char* dst, char* src, int sz){}
+void *__memmove_chk(void *dst, const void *src, size_t n, size_t dstSize)
+{
+    return NULL;
+}
 
 __attribute__((annotate("STRLEN")))
 size_t strlen(const char *str)
