@@ -389,7 +389,13 @@ std::string restoreFuncName(std::string funcName);
 
 bool isExtCall(const Function* fun);
 
+/// Matches the MEMCPY, STRCPY and STRCAT annotations. String copies and
+/// concatenations can depend on the contents of both buffers.
 bool isMemcpyExtFun(const Function *fun);
+
+/// Convert a wchar_t count to bytes using the target module. Return nullptr
+/// if the byte count is unknown or exceeds the signed 64-bit range.
+const ConstantInt* getWideByteCount(const Module& module, const Value* count);
 
 bool isMemsetExtFun(const Function* fun);
 

@@ -532,20 +532,65 @@ void PAGBuilder::handleExtCall(const CallBase* cs, const Function* callee)
     }
     else if (LLVMUtil::isMemcpyExtFun(callee))
     {
-        // Side-effects similar to void *memcpy(void *dest, const void * src, size_t n)
-        // which  copies n characters from memory area 'src' to memory area 'dest'.
-        if(callee->getName().find("iconv") != std::string::npos)
-            addComplexConsForExt(cs->getArgOperand(3), cs->getArgOperand(1), nullptr);
-        else if(callee->getName().find("bcopy") != std::string::npos)
-            addComplexConsForExt(cs->getArgOperand(1), cs->getArgOperand(0), cs->getArgOperand(2));
-        else if(callee->getName().find("memccpy") != std::string::npos)
-            addComplexConsForExt(cs->getArgOperand(0), cs->getArgOperand(1), cs->getArgOperand(3));
-        else if(cs->arg_size() == 3 || cs->arg_size() == 4)
-            addComplexConsForExt(cs->getArgOperand(0), cs->getArgOperand(1), cs->getArgOperand(2));
-        else
-            addComplexConsForExt(cs->getArgOperand(0), cs->getArgOperand(1), nullptr);
-        if(SVFUtil::isa<PointerType>(cs->getType()))
-            addCopyEdge(getValueNode(cs->getArgOperand(0)), getValueNode(cs), CopyStmt::COPYVAL);
+        const auto name = callee->getName();
+        assert(cs->arg_size() >= 3 && "Expected at least three arguments for a memcpy-like call");
+
+        // Normalize each call to (dst, src, maxBytes, returnsEndPtr).
+        //
+        // Default layout: memcpy, memmove and mempcpy copy n bytes from src
+        // to dst. memmove permits overlap but uses the same field mapping.
+        // LLVM memcpy/memmove intrinsics (including inline, atomic
+        // and Hexagon variants) use the same (dst, src, n) prefix.
+        // strncpy(dst, src, n) may pad with zeros, so n bounds the source read.
+        // Fortified variants (_chk) append the destination buffer size.
+        Value* dst = cs->getArgOperand(0);
+        Value* src = cs->getArgOperand(1);
+        const Value* maxBytes = cs->getArgOperand(2);
+
+        // memcpy, memmove, strncpy, wmemcpy and wmemmove return dst.
+        // mempcpy returns dst + n. memccpy returns the address after the
+        // copied delimiter or NULL if absent. This includes their _chk variants.
+        bool returnsEndPtr = false;
+
+        if (name.contains("iconv"))
+        {
+            // iconv(cd, inbuf, inleft, outbuf, outleft) converts *inbuf to *outbuf.
+            // Model a copy from argument 1 to 3 with unknown length. This omits
+            // character conversion and updates to buffer positions and byte counts.
+            assert(cs->arg_size() >= 4 && "Expected an output buffer for iconv");
+            dst = cs->getArgOperand(3);
+            maxBytes = nullptr;
+        }
+        else if (name.contains("bcopy"))
+            // bcopy(src, dst, n) allows overlap and returns void.
+            std::swap(dst, src);
+        else if (name.contains("memccpy"))
+        {
+            // memccpy(dst, src, c, n) and __memccpy_chk stop after the first c
+            // or after n bytes. Use n as the upper bound.
+            assert(cs->arg_size() >= 4 && "Expected a byte count after the memccpy stop character");
+            maxBytes = cs->getArgOperand(3);
+            returnsEndPtr = true;
+        }
+        else if (name == "wmemcpy" || name == "wmemmove")
+            // wmemcpy(dst, src, n) and wmemmove count wchar_t elements.
+            maxBytes = LLVMUtil::getWideByteCount(*cs->getModule(), maxBytes);
+        else if (name.contains("mempcpy"))
+            returnsEndPtr = true;
+
+        // Apply the model: propagate pointer fields from src to dst within
+        // maxBytes (nullptr means the byte count is unknown).
+        addComplexConsForExt(dst, src, maxBytes);
+
+        // A non-null pointer result is either dst or the address just past
+        // the copied bytes. Use a variant GEP for the latter.
+        if (SVFUtil::isa<PointerType>(cs->getType()) && !cs->use_empty())
+        {
+            if (returnsEndPtr)
+                addGepEdge(getValueNode(dst), getValueNode(cs), AccessPath(), false);
+            else
+                addCopyEdge(getValueNode(dst), getValueNode(cs), CopyStmt::COPYVAL);
+        }
     }
     else if (llvmModuleSet()->hasExtFuncAnnotation(callee, "STRLEN"))
     {

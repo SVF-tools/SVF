@@ -395,6 +395,26 @@ bool LLVMUtil::isMemcpyExtFun(const Function *fun)
 }
 
 
+const ConstantInt* LLVMUtil::getWideByteCount(const Module& module, const Value* count)
+{
+    const auto* n = llvm::dyn_cast_or_null<ConstantInt>(count);
+    if (!n || n->getBitWidth() > 64)
+        return nullptr;
+    if (n->isZero())
+        return n;
+
+    const auto* width = llvm::mdconst::dyn_extract_or_null<ConstantInt>(
+                            module.getModuleFlag("wchar_size"));
+    if (!width || width->getBitWidth() > 64)
+        return nullptr;
+    const uint64_t size = width->getZExtValue();
+    if (!size || n->getZExtValue() > INT64_MAX / size)
+        return nullptr;
+    return llvm::ConstantInt::get(llvm::Type::getInt64Ty(module.getContext()),
+                                  n->getZExtValue() * size);
+}
+
+
 bool LLVMUtil::isMemsetExtFun(const Function* fun)
 {
     return fun && LLVMModuleSet::getLLVMModuleSet()->is_memset(fun);
